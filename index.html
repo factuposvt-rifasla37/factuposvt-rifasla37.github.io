@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
   <meta name="referrer" content="no-referrer" />
   <meta name="fpv-rpc" content="https://script.google.com/macros/s/AKfycbxLHK-Tq_85fpCtvNVzYzJbC-AuufznTXynMkY0G78PVHbzvVs_DxkuJAUf8j_2T4tU6g/exec" />
-  <meta name="fpv-version" content="e521fa0" />
+  <meta name="fpv-version" content="f164d66" />
   <script>
 /* Arranque de la página estática (Fase 3, GitHub Pages: un sitio <organización>.github.io por empresa).
  * tools/construir-web.js lo inserta en dos páginas, junto con <meta name="fpv-rpc"> (la URL /exec del proyecto
@@ -769,6 +769,10 @@ body.bd-active #btnCancelBD {
 
 /* ⚡ Fase 4: casillas fuera de pantalla no se maquetan ni pintan (gran ahorro en celulares económicos) */
 .grid > .tile { content-visibility: auto; contain-intrinsic-size: auto 92px; }
+/* ⚡ Ventana de la cuadrícula (ver _vgColocar): huecos con el alto de las filas no dibujadas. Dentro de la ventana
+   (~50 casillas) todas se maquetan de verdad: alto exacto para los huecos y sin el costo de content-visibility. */
+.grid > .grid-hueco { grid-column: 1 / -1; margin: 0; padding: 0; border: 0; background: none; box-shadow: none; pointer-events: none; }
+.grid.grid-ventana > .tile { content-visibility: visible; }
 .tile {
   aspect-ratio: 1 / 1.1; background: #FFF; border-radius: 16px;
   position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -1664,8 +1668,9 @@ body.view-public #btnCancelBD {
 .vs-bulb.green {
     background: #10B981;
     box-shadow: 0 0 8px #10B981;
-    /* ⚡ 3 pulsos y queda encendido: en bucle obligaba a repintar sin parar (batería y fluidez en celulares modestos) */
-    animation: pulseLive 2s 3;
+    /* ⚡ Encendido y quieto. El pulso (aunque fueran 3) volvía a empezar cada vez que se redibujaba el encabezado y
+       obligaba a repintar la página entera en cada cuadro mientras duraba: el celular quedaba ocupado y los toques
+       se atendían tarde. */
 }
 .vs-bulb.red {
     background: #EF4444;
@@ -1677,11 +1682,6 @@ body.view-public #btnCancelBD {
     text-transform: uppercase; padding-left: 8px; border-left: 1px solid #CBD5E1;
 }
 
-@keyframes pulseLive {
-    0% { transform: scale(1); opacity: 1; }
-    50% { transform: scale(1.2); opacity: 0.8; box-shadow: 0 0 12px #10B981; }
-    100% { transform: scale(1); opacity: 1; }
-}
 
 /* 4. AJUSTES RESPONSIVOS (Móvil vs PC) */
 
@@ -3932,6 +3932,67 @@ html[data-lite="1"][data-ui="v2"][data-pro="1"] body::before { background: var(-
     }catch(_e){}
   };
 
+  // ⚡ SOLO EL TEMA ACTIVO. Las reglas de los otros temas (más de 1.300 en la página de GitHub Pages) no pueden
+  // aplicarse, pero el navegador las revisa igual para cada elemento en cada recálculo de estilos: con ~1.000 casillas
+  // era ~1/3 del costo de abrir el buscador o una ventana. Al saberse el tema se retiran de las hojas de estilo y, si
+  // el tema cambia, vuelven a su mismo lugar (mismo orden: la cascada no cambia). Solo se quita una regla si TODOS sus
+  // selectores exigen otro data-theme: nada visible cambia (las negaciones :not(...) no se tocan).
+  (function(){
+    var guardadas = [], podadoPara = null;
+    var RE = /\[data-theme\s*=\s*["']?([\w-]+)["']?\s*\]/g;
+    function partes(sel){ // comas de primer nivel (no las de :is(), :not() ni [atributos])
+      var out = [], prof = 0, ini = 0;
+      for(var i = 0; i < sel.length; i++){
+        var c = sel.charAt(i);
+        if(c === '(' || c === '[') prof++;
+        else if(c === ')' || c === ']') prof--;
+        else if(c === ',' && prof === 0){ out.push(sel.slice(ini, i)); ini = i + 1; }
+      }
+      out.push(sel.slice(ini));
+      return out;
+    }
+    function ajena(sel, tema){
+      if(!sel || sel.indexOf('data-theme') < 0) return false;
+      var ps = partes(sel);
+      for(var i = 0; i < ps.length; i++){
+        if(/:not\([^)]*data-theme/.test(ps[i])) return false;
+        var m, temas = []; RE.lastIndex = 0;
+        while((m = RE.exec(ps[i]))) temas.push(m[1]);
+        if(!temas.length || temas.indexOf(tema) >= 0) return false; // esta parte puede aplicarse
+      }
+      return true;
+    }
+    function podarEn(cont, tema){
+      var reglas; try{ reglas = cont.cssRules; }catch(_e){ return; }
+      if(!reglas) return;
+      for(var i = reglas.length - 1; i >= 0; i--){
+        var r = reglas[i];
+        if(r.type === 1){ if(ajena(r.selectorText, tema)){ guardadas.push({ c: cont, i: i, t: r.cssText }); cont.deleteRule(i); } }
+        else if(r.cssRules && (r.type === 4 || r.type === 12)) podarEn(r, tema); // dentro de @media y @supports
+      }
+    }
+    function devolver(){ // en orden inverso al retiro: cada regla vuelve a su posición original
+      for(var k = guardadas.length - 1; k >= 0; k--){ var g = guardadas[k]; try{ g.c.insertRule(g.t, g.i); }catch(_e){} }
+      guardadas = [];
+    }
+    function podar(){
+      var tema = d.getAttribute('data-theme') || '';
+      if(tema === podadoPara) return;
+      try{
+        devolver();
+        var hojas = document.styleSheets;
+        for(var h = 0; h < hojas.length; h++){ var n = hojas[h].ownerNode; if(n && n.tagName === 'STYLE') podarEn(hojas[h], tema); }
+        podadoPara = tema;
+      }catch(_e){}
+    }
+    window.__podarTemas = { podar: podar, retiradas: function(){ return guardadas.length; } };
+    function iniciar(){
+      podar();
+      try{ new MutationObserver(podar).observe(d, { attributes: true, attributeFilter: ['data-theme'] }); }catch(_e){}
+    }
+    if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();
+  })();
+
   // Botón 🎨 en la cabecera y en el inicio de sesión (solo v2).
   function ponerBotones(){
     if(!esV2()) return;
@@ -4284,7 +4345,12 @@ html[data-ui="v2"] .brand .title h1, html[data-ui="v2"] .companyline {
     if(bd){ txt.textContent = '🎟️ Generar boletas digitales'; sub.textContent = n ? n + ' seleccionada' + (n > 1 ? 's' : '') : 'Toca tus boletas'; }
     else if(publico){ txt.textContent = '💬 Pedir por WhatsApp'; sub.textContent = n + ' boleta' + (n === 1 ? '' : 's'); }
     else { txt.textContent = '🛒 Continuar venta'; sub.textContent = n + ' boleta' + (n === 1 ? '' : 's') + ' →'; }
-    cta.classList.toggle('ver', n > 0 || bd);
+    var verCta = (n > 0 || bd);
+    if(cta.classList.contains('ver') !== verCta){
+      cta.classList.toggle('ver', verCta);
+      // 🛡️ La barra aparece/desaparece sobre las boletas de abajo: un toque que empezó antes no debe caer en ella.
+      if(typeof window.__cambioPantalla === 'function') window.__cambioPantalla();
+    }
     var bv = document.querySelector('.v2-nav [data-v2="vender"] .badge-n');
     if(bv){ bv.textContent = String(n); bv.hidden = !n; }
     var bm = document.querySelector('.v2-nav [data-v2="mas"] .badge-n');
@@ -8357,15 +8423,77 @@ function toast(msg, bad){
   }, true);
 })();
 
-
+    // =========================================================
+    // 🛡️ TOQUES SEGUROS: un toque que empezó ANTES de que se viera un cambio de pantalla (se abre el buscador o una
+    // ventana, se cierra la carga, la cuadrícula cambia debajo del dedo…) no se aplica a la pantalla nueva.
+    // En un celular ocupado el vendedor toca otra vez porque no ve respuesta; ese toque se atendía cuando la pantalla
+    // ya había cambiado y caía en otra cosa (una boleta: abría el abono o la boleta digital, o la seleccionaba).
+    // Cada cambio llama _cambioPantalla(); desde que se PINTA la pantalla nueva y durante REACCION ms se ignoran
+    // los clics cuyo toque empezó antes (event.timeStamp es la hora del toque, aunque el clic se atienda tarde).
+    // Los clics hechos por código (isTrusted = false) nunca se bloquean.
+    // =========================================================
+    var toquesSeguros = (function(){
+      var REACCION = 300;           // ms desde que se pinta la pantalla nueva: menos que eso no alcanza para verla y reaccionar
+      var pendiente = false;        // hay un cambio que todavía no se pinta: todo toque es de la pantalla anterior
+      var hasta = 0, hastaGrid = 0; // performance.now() desde el que se aceptan toques (en la cuadrícula puede ser más tarde)
+      var marca = 0, extraPend = 0, abajo = -1;
+      var cuadro = window.requestAnimationFrame ? function(f){ window.requestAnimationFrame(f); } : function(f){ setTimeout(f, 16); };
+      function ahora(){ return (window.performance && performance.now) ? performance.now() : Date.now(); }
+      // msGrid: margen mayor solo para las boletas (al abrir el buscador quedan justo donde estaba la barra de abajo).
+      function marcar(msGrid){
+        var n = ++marca;
+        pendiente = true;
+        extraPend = Math.max(extraPend, Number(msGrid) || 0);
+        var fijar = function(){
+          if(n !== marca || !pendiente) return;
+          var t = ahora();
+          pendiente = false;
+          hasta = Math.max(hasta, t + REACCION);
+          hastaGrid = Math.max(hastaGrid, hasta, t + extraPend);
+          extraPend = 0;
+        };
+        cuadro(function(){ setTimeout(fijar, 0); });
+        setTimeout(fijar, 1000); // respaldo: sin cuadros (pestaña oculta) no queda bloqueado
+      }
+      // Hora en que empezó el toque de este evento (o -1 si el navegador no da una hora fiable).
+      function inicio(ev){
+        var t = Number(ev && ev.timeStamp);
+        if(!(t > 0) || t > ahora() + 1000) return -1; // sin hora o en otra escala (navegadores antiguos)
+        return (abajo > 0 && t >= abajo && t - abajo < 2000) ? abajo : t;
+      }
+      function viejo(ev){
+        if(!ev || ev.isTrusted === false) return false;
+        if(pendiente) return true;
+        var enGrid = false;
+        try{ var tg = ev.target; enGrid = !!(tg && tg.closest && tg.closest('#grid')); }catch(_e){}
+        var t = inicio(ev);
+        return t >= 0 && t < (enGrid ? hastaGrid : hasta);
+      }
+      function filtrar(ev){
+        if(!viejo(ev)) return;
+        try{ ev.stopImmediatePropagation(); ev.preventDefault(); }catch(_e){}
+      }
+      try{
+        window.addEventListener('pointerdown', function(ev){ if(ev.isPrimary !== false) abajo = Number(ev.timeStamp) || -1; }, { capture: true, passive: true });
+        window.addEventListener('mousedown', filtrar, true); // también evita que un toque viejo enfoque un campo
+        window.addEventListener('click', filtrar, true);
+      }catch(_e){}
+      return { marcar: marcar, viejo: viejo };
+    })();
+    window.__cambioPantalla = toquesSeguros.marcar; // AppV2 y la capa visual avisan sus propios cambios
+    // Declarada (no asignada): se puede llamar desde cualquier parte del código aunque corra antes que lo de arriba.
+    function _cambioPantalla(msGrid){ try{ if(typeof toquesSeguros !== 'undefined' && toquesSeguros) toquesSeguros.marcar(msGrid); }catch(_e){} }
 
     function openModal(html){
       $modal.innerHTML = html;
       $ov.classList.add('show');
+      _cambioPantalla();
     }
     function closeModal(){
-       try{ if($ov && $ov.classList) $ov.classList.remove('show'); }catch(_e){}
+       var habia = false;
+       try{ if($ov && $ov.classList){ habia = $ov.classList.contains('show'); $ov.classList.remove('show'); } }catch(_e){}
        try{ if($modal) $modal.innerHTML = ''; }catch(_e){}
+       if(habia) _cambioPantalla();
      }
 
 
@@ -8612,6 +8740,7 @@ function render45Modal(nums){
       downOnBackdrop = false;
 
       if(e.target !== $ov) return;
+      if(typeof toquesSeguros !== 'undefined' && toquesSeguros && toquesSeguros.viejo(e)) return; // toque hecho antes de ver la ventana: no la cierra
 
       // En móvil: si hay un campo enfocado dentro del modal, no cerrar (teclado/viewport)
       const ae = document.activeElement;
@@ -8888,6 +9017,7 @@ function clearAuthFromLS(){
       $loadingSub.textContent = sub || 'Preparando la información.';
       setLoadingVendorLabel();
 
+      if(!$loading.classList.contains('show')) _cambioPantalla();
       $loading.classList.add('show');
 
       // ✅ en móvil: reengancha SIEMPRE las animaciones
@@ -8895,7 +9025,10 @@ function clearAuthFromLS(){
         kickLoadingAnimations();
       });
     }
-    function hideLoading(){ $loading.classList.remove('show'); }
+    function hideLoading(){
+      if($loading.classList.contains('show')) _cambioPantalla();
+      $loading.classList.remove('show');
+    }
 
     function syncFixedHeights(){
       if(!$hdr || $hdr.style.display === 'none') return;
@@ -8999,7 +9132,8 @@ function clearAuthFromLS(){
          '</div>'
       ].join('');
 
-      container.innerHTML = html;
+      // ⚡ Solo si cambió: reescribirlo igual recreaba sus elementos (y su recálculo de estilos) en cada llamada.
+      if(container._fpvHtml !== html || !container.firstChild){ container.innerHTML = html; container._fpvHtml = html; }
 
       var old = document.getElementById('vendorBar');
       if(old) old.style.display = 'none';
@@ -9428,6 +9562,7 @@ function clearAuthFromLS(){
     $cartbar.style.display = 'none'; 
     state.selected.clear(); 
     renderGrid(true);
+    _cambioPantalla(); // 🛡️ otra cuadrícula: un toque anterior no cae en ella
 }
 
 function exitCobroMode() {
@@ -9440,6 +9575,7 @@ function exitCobroMode() {
     $cartbar.style.display = '';
     $grid.style.gridTemplateColumns = '';
     renderGrid(true);
+    _cambioPantalla(); // 🛡️
     toast('Saliste del Modo Cobro', false);
 }
 
@@ -9693,6 +9829,180 @@ function exitCobroMode() {
     }
 }
     
+// =========================================================
+// ⚡ VENTANA DE LA CUADRÍCULA (2026-12-07). Con muchas boletas solo se dibujan las filas que se ven y VG_EXTRA filas
+// arriba y abajo (~50 casillas de ~1.000). Dos huecos (#gridHuecoA arriba, #gridHuecoB abajo) ocupan el alto de las
+// filas no dibujadas: el alto total, la barra de desplazamiento y la posición no cambian. Con ~1.000 casillas en la
+// página cada recálculo de estilos (abrir el buscador o una ventana) revisaba ~6.500 elementos y cada cuadro
+// recalculaba la visibilidad de todas las casillas; con la ventana es ~10 veces menos. Al desplazarse, las casillas
+// que entran salen de la memoria (state._tileEls, con su estado al día) o se crean; las que salen quedan en memoria.
+// Si no se puede medir (cuadrícula oculta, una sola fila) se dibuja todo, como antes. Solo actúa mientras sus huecos
+// estén en la cuadrícula: los modos que la reescriben (eliminar, cobro) no se tocan.
+// =========================================================
+var VG_EXTRA = 6, VG_MIN = 90; // filas de margen; con VG_MIN casillas o menos se dibujan todas
+function _vgHuecos(){
+  var hs = ['gridHuecoA', 'gridHuecoB'].map(function(id){
+    var h = document.getElementById(id);
+    if(!h){ h = document.createElement('div'); h.id = id; h.className = 'grid-hueco'; h.setAttribute('aria-hidden', 'true'); }
+    return h;
+  });
+  return hs;
+}
+function _vgQuitarHuecos(){
+  ['gridHuecoA', 'gridHuecoB'].forEach(function(id){ var h = document.getElementById(id); if(h && h.parentNode) h.parentNode.removeChild(h); });
+  state._vgA = 0; state._vgB = -1; // -1: sin ventana (todas dibujadas)
+  if($grid && $grid.classList) $grid.classList.remove('grid-ventana');
+}
+function _vgActiva(){ var h = document.getElementById('gridHuecoB'); return !!(h && $grid && h.parentNode === $grid && state._vgB >= 0); }
+function _vgTiles(){
+  var out = [], ch = $grid ? $grid.children : [];
+  for(var i = 0; i < ch.length; i++) if(ch[i].classList && ch[i].classList.contains('tile')) out.push(ch[i]);
+  return out;
+}
+// Medidas a partir de las casillas dibujadas: columnas, alto de fila (con el espacio entre filas) y dónde empieza la
+// primera fila en la página. null si no se puede (oculta, una sola fila, entorno sin medidas).
+// Con offsetTop (la maquetación): una casilla que se anima al tocarla (escala) o al aparecer no cambia las medidas,
+// como sí pasaría con getBoundingClientRect. El alto de fila se promedia sobre todas las filas dibujadas.
+function _vgArriba(el){ var y = 0; while(el){ y += el.offsetTop || 0; el = el.offsetParent; } return y; }
+function _vgMedir(){
+  try{
+    var t = _vgTiles();
+    if(t.length < 2 || !(t[0].offsetHeight > 0)) return null;
+    var y0 = t[0].offsetTop, cols = 1;
+    while(cols < t.length && Math.abs(t[cols].offsetTop - y0) < 2) cols++;
+    if(cols >= t.length) return null;
+    var filasMedibles = Math.floor((t.length - 1) / cols); // filas completas después de la primera
+    var fila = (t[filasMedibles * cols].offsetTop - y0) / filasMedibles;
+    if(!(fila > 0)) return null;
+    var gap = parseFloat(getComputedStyle($grid).rowGap); if(!(gap >= 0)) gap = 0;
+    var desde = (state._vgB >= 0) ? (state._vgA || 0) : 0; // índice en la lista de la primera casilla dibujada
+    return { cols: cols, fila: fila, gap: gap, top: _vgArriba(t[0]) - Math.floor(desde / cols) * fila };
+  }catch(_e){ return null; }
+}
+// Índices [a, b) de la lista: filas que tocan la pantalla (en la posición y) ± extra filas.
+function _vgRango(n, g, extra, y){
+  var vh = window.innerHeight || document.documentElement.clientHeight || 800;
+  var filas = Math.ceil(n / g.cols);
+  var maxY = Math.max(0, g.top + filas * g.fila - vh); // si la lista se acortó, el navegador subirá hasta aquí
+  if(y > maxY) y = maxY;
+  var f0 = Math.floor((y - g.top) / g.fila) - extra, f1 = Math.ceil((y + vh - g.top) / g.fila) + extra;
+  f0 = Math.max(0, Math.min(filas, f0)); f1 = Math.max(f0, Math.min(filas, f1));
+  return { a: f0 * g.cols, b: Math.min(n, f1 * g.cols) };
+}
+// Deja en la cuadrícula: hueco de arriba, list[a..b) en orden y hueco de abajo. Reutiliza las casillas de la memoria
+// (revisar = comparar su marcado con el de ahora: la lista cambió), crea de una vez las que faltan y quita las demás.
+function _vgColocar(list, a, b, g, revisar){
+  var fns = state._vgFns, cache = state._tileEls || {};
+  var enDom = {}, t = _vgTiles();
+  for(var i = 0; i < t.length; i++) enDom[t[i].getAttribute('data-num')] = t[i];
+  var els = new Array(b - a), faltan = [], hsF = [];
+  for(var k = a; k < b; k++){
+    var it = list[k], num = String(it.num || ''), el0 = cache[num];
+    if(el0 && !revisar && enDom[num] === el0){ els[k - a] = el0; continue; } // ya estaba y nada cambió
+    var h = fns.tileHtml(it);
+    if(el0 && el0._h === h){ els[k - a] = el0; fns.syncTile(el0, it); }
+    else { faltan.push(k - a); hsF.push(h); }
+  }
+  if(faltan.length){
+    var tpl = document.createElement('template');
+    tpl.innerHTML = hsF.join('');
+    var nuevos = Array.prototype.slice.call(tpl.content.children);
+    for(var j = 0; j < faltan.length; j++){ fns.adopt(nuevos[j], list[a + faltan[j]], hsF[j]); els[faltan[j]] = nuevos[j]; }
+  }
+  var hs = _vgHuecos();
+  var filasA = Math.floor(a / g.cols), filasB = Math.max(0, Math.ceil(list.length / g.cols) - Math.ceil(b / g.cols));
+  hs[0].style.display = filasA ? '' : 'none'; hs[0].style.height = filasA ? Math.max(0, filasA * g.fila - g.gap) + 'px' : '0px';
+  hs[1].style.display = filasB ? '' : 'none'; hs[1].style.height = filasB ? Math.max(0, filasB * g.fila - g.gap) + 'px' : '0px';
+  var orden = [hs[0]].concat(els, [hs[1]]);
+  var cur = $grid.firstChild;
+  for(var m = 0; m < orden.length; m++){
+    if(orden[m] === cur) cur = cur.nextSibling;
+    else $grid.insertBefore(orden[m], cur);
+  }
+  while(cur){ var nx = cur.nextSibling; $grid.removeChild(cur); cur = nx; }
+  state._vgA = a; state._vgB = b; state._vgGeo = g;
+  if(!$grid.classList.contains('grid-ventana')) $grid.classList.add('grid-ventana');
+}
+// Al desplazarse o cambiar el tamaño: si lo visible se acerca al borde de lo dibujado (o se corrió 2 filas), se corre
+// la ventana. Una vez por cuadro.
+var _vgPend = false;
+function _vgActualizar(){
+  _vgPend = false;
+  try{
+    if(state.cobroMode || !state._vgFns || !_vgActiva()) return;
+    var list = state.shown || [], n = list.length;
+    if(n <= VG_MIN) return;
+    var g = _vgMedir(); if(!g) return;
+    var y = window.scrollY || window.pageYOffset || 0;
+    var vis = _vgRango(n, g, 0, y), r = _vgRango(n, g, VG_EXTRA, y);
+    var falta = vis.a < state._vgA || vis.b > state._vgB;
+    var corrida = Math.abs(r.a - state._vgA) >= 2 * g.cols || Math.abs(r.b - state._vgB) >= 2 * g.cols;
+    if(falta || corrida || g.cols !== (state._vgGeo || {}).cols) _vgColocar(list, r.a, r.b, g, false);
+  }catch(_e){}
+}
+function _vgAlMover(){ if(_vgPend) return; _vgPend = true; (window.requestAnimationFrame || setTimeout)(_vgActualizar); }
+// En los ratos libres se preparan (fuera de la página) las casillas que aún no existen, empezando por las de debajo de
+// la pantalla: al desplazarse solo se mueven, sin crearlas en ese cuadro. Pocas por turno y se cancela si la lista
+// cambia (otra búsqueda): nunca compite con un toque. Las preparadas quedan al día con syncTile como las demás.
+var _vgPrepTok = 0, _vgPrepT = null;
+function _vgPreparar(){
+  if(_vgPrepT) clearTimeout(_vgPrepT);
+  var tok = ++_vgPrepTok;
+  _vgPrepT = setTimeout(function(){
+    _vgPrepT = null;
+    var libre = window.requestIdleCallback ? function(f){ window.requestIdleCallback(f, { timeout: 1500 }); }
+      : function(f){ setTimeout(function(){ f({ timeRemaining: function(){ return 6; } }); }, 40); };
+    var list = state.shown || [], orden = [], k;
+    for(k = state._vgB; k < list.length; k++) orden.push(k);           // primero lo de abajo (hacia donde se suele ir)
+    for(k = Math.min(state._vgA, list.length) - 1; k >= 0; k--) orden.push(k);
+    var i = 0;
+    var paso = function(plazo){
+      try{
+        if(tok !== _vgPrepTok || list !== state.shown || !state._vgFns || !_vgActiva()) return;
+        var cache = state._tileEls || {}, fns = state._vgFns, hs = [], its = [];
+        while(i < orden.length && hs.length < 24 && (hs.length < 4 || plazo.timeRemaining() > 3)){
+          var it = list[orden[i++]];
+          if(it && !cache[String(it.num || '')]){ hs.push(fns.tileHtml(it)); its.push(it); }
+        }
+        if(hs.length){
+          var tpl = document.createElement('template');
+          tpl.innerHTML = hs.join('');
+          var nuevos = Array.prototype.slice.call(tpl.content.children);
+          for(var j = 0; j < nuevos.length; j++) fns.adopt(nuevos[j], its[j], hs[j]);
+        }
+        if(i < orden.length) libre(paso);
+      }catch(_e){}
+    };
+    libre(paso);
+  }, 600); // después de que el vendedor deja de escribir o de tocar
+}
+try{
+  window.addEventListener('scroll', _vgAlMover, { passive: true });
+  window.addEventListener('resize', _vgAlMover, { passive: true });
+}catch(_e){}
+
+// 🛡️ Boletas a la vista (índice de la primera y sus números), para saber si un cambio de la lista las mueve bajo el
+// dedo (ver toquesSeguros). Búsqueda binaria sobre las casillas: ~10 lecturas de posición, sin recorrer las ~1.000.
+function _visiblesGrid(){
+  try{
+    var todos = $grid ? $grid.children : [], hijos = [];
+    for(var c = 0; c < todos.length; c++) if(todos[c].classList && todos[c].classList.contains('tile')) hijos.push(todos[c]); // sin los huecos
+    var n = hijos.length;
+    if(!n) return null;
+    var base0 = (typeof state !== 'undefined' && state && state._vgB >= 0) ? (state._vgA || 0) : 0; // ventana: índice en la lista
+    var alto = window.innerHeight || document.documentElement.clientHeight || 0;
+    var lo = 0, hi = n - 1, pri = -1;
+    while(lo <= hi){ var mid = (lo + hi) >> 1; if(hijos[mid].getBoundingClientRect().bottom > 0){ pri = mid; hi = mid - 1; } else lo = mid + 1; }
+    if(pri < 0) return null;
+    var nums = [];
+    for(var i = pri; i < n && nums.length < 60; i++){
+      if(hijos[i].getBoundingClientRect().top >= alto) break;
+      nums.push(String(hijos[i].getAttribute('data-num') || ''));
+    }
+    return nums.length ? { desde: base0 + pri, nums: nums } : null;
+  }catch(_e){ return null; }
+}
+
 function renderGrid(forceRebuild){
   if(window.__busqueda) window.__busqueda.revisar(); // 🔎 sin texto ni foco, el modo búsqueda termina
   if(state.cobroMode) { renderCobroGrid(); return; }
@@ -9761,6 +10071,7 @@ function renderGrid(forceRebuild){
   // elegir y al buscar en los celulares modestos. Una casilla se reutiliza solo si su marcado es idéntico al que
   // tendría nueva (mismo estado, botones y número); si no, se crea de nuevo, como antes.
   // Los toques se atienden con UN solo escuchador en la cuadrícula (antes: 8 por casilla = ~80.000).
+  var _vis = (typeof _visiblesGrid === 'function') ? _visiblesGrid() : null; // 🛡️ lo que el vendedor ve ANTES de mover nada
   state._gridKey = key;
   setupGridDelegation();
   var buildToken = (state._buildToken = (state._buildToken || 0) + 1);
@@ -9818,6 +10129,17 @@ function renderGrid(forceRebuild){
     if(sel) el.classList.add('selected');
   };
   var list = state.shown;
+  // 🛡️ Si cambió alguna boleta de las que estaban a la vista, un toque que empezó antes no debe caer en la nueva.
+  var _avisarVisibles = function(){
+    try{
+      if(typeof _cambioPantalla !== 'function') return;
+      if(!_vis){ if(list.length) _cambioPantalla(); return; }
+      for(var v=0; v<_vis.nums.length; v++){
+        var itV = list[_vis.desde + v];
+        if(!itV || String(itV.num || '') !== _vis.nums[v]){ _cambioPantalla(); return; }
+      }
+    }catch(_e){}
+  };
   var bases = new Array(list.length); // marcado de cada casilla, calculado solo cuando hace falta
   var base = function(i){ return bases[i] !== undefined ? bases[i] : (bases[i] = tileHtml(list[i])); };
 
@@ -9844,11 +10166,37 @@ function renderGrid(forceRebuild){
     while(cur){ var nx = cur.nextSibling; $grid.removeChild(cur); cur = nx; }
   };
 
+  // ⚡ VENTANA (ver _vgColocar): con muchas boletas solo se dibujan las que se ven. Las funciones de marcado quedan
+  // guardadas para cuando el vendedor se desplace. Sin medidas posibles se sigue por los caminos de siempre.
+  state._vgFns = { tileHtml: tileHtml, adopt: adopt, syncTile: syncTile };
+  if(typeof _vgMedir === 'function' && list.length > VG_MIN){
+    var yAntes = window.scrollY || window.pageYOffset || 0;
+    var confirmar = forceRebuild || !(state._vgB >= 0); // medidas de otro modo o primera vez: se confirman después
+    var g = _vgMedir();
+    var provisional = !g;
+    if(!g){ _vgQuitarHuecos(); acomodar(Math.min(list.length, 60)); g = _vgMedir(); } // nada que medir: un comienzo y medir
+    if(g){
+      var rg = _vgRango(list.length, g, VG_EXTRA, yAntes);
+      _vgColocar(list, rg.a, rg.b, g, true);
+      // Las medidas salieron de las casillas anteriores (otro modo o tamaño): se confirman con las nuevas.
+      var g2 = confirmar ? _vgMedir() : null;
+      if(g2 && (g2.cols !== g.cols || Math.abs(g2.fila - g.fila) > 1)){ rg = _vgRango(list.length, g2, VG_EXTRA, yAntes); _vgColocar(list, rg.a, rg.b, g2, false); }
+      // El comienzo provisional pudo acortar la página un instante (y subir el desplazamiento): vuelve a su lugar. En el
+      // caso normal no se lee scrollY aquí: leerlo tras mover casillas obliga a maquetar en este mismo instante.
+      if(provisional && (window.scrollY || window.pageYOffset || 0) !== yAntes){ try{ window.scrollTo(0, yAntes); }catch(_e){} }
+      _avisarVisibles();
+      _vgPreparar();
+      return;
+    }
+  }
+  if(typeof _vgQuitarHuecos === 'function') _vgQuitarHuecos();
+
   // 2a. Buscando: primero lo que cabe en la pantalla (60 ≈ dos pantallas de un celular) y el resto cuando el
   // vendedor deja de escribir (si escribe otra letra, ese resto ya no se dibuja). Antes cada tecla dibujaba hasta
   // 500 casillas que nadie alcanzaba a ver: era el freno al buscar en los celulares modestos.
   if(q && list.length > 60){
     acomodar(60);
+    _avisarVisibles();
     setTimeout(function(){ if(buildToken === state._buildToken) acomodar(list.length); }, 350);
     return;
   }
@@ -9868,6 +10216,7 @@ function renderGrid(forceRebuild){
     };
     var FIRST = 240, STEP = 900;
     put(0, FIRST, true);
+    _avisarVisibles();
     var pos = FIRST;
     var pump = function(){
       if(buildToken !== state._buildToken) return; // otra reconstrucción tomó el relevo
@@ -9882,6 +10231,7 @@ function renderGrid(forceRebuild){
 
   // 2c. La mayoría ya existe (tocar una boleta, borrar la búsqueda, una venta): todo de una vez, reutilizando.
   acomodar(list.length);
+  _avisarVisibles();
 }
 
 // ⚡ Fase 4: delegación de eventos de las casillas (mismo comportamiento que setupTileTap, un solo escuchador).
@@ -12439,6 +12789,9 @@ var fullMessage = (
         raiz.classList.toggle('modo-busqueda', on);
         void document.body.offsetHeight;
         requestAnimationFrame(function(){ raiz.classList.remove('busq-cambio'); });
+        // 🛡️ La barra de abajo desaparece y las boletas quedan bajo el dedo: un segundo toque no las toca.
+        // Al abrir, 0,7 s sin tocar boletas: nadie abre el buscador para tocar una boleta en ese instante.
+        if(typeof _cambioPantalla === 'function') _cambioPantalla(on ? 700 : 0);
       }
       function entrar(){
         if(activo || !celular.matches || $hdr.style.display === 'none') return;
