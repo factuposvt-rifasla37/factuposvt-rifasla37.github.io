@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
   <meta name="referrer" content="no-referrer" />
   <meta name="fpv-rpc" content="https://script.google.com/macros/s/AKfycbxLHK-Tq_85fpCtvNVzYzJbC-AuufznTXynMkY0G78PVHbzvVs_DxkuJAUf8j_2T4tU6g/exec" />
-  <meta name="fpv-version" content="769d48b" />
+  <meta name="fpv-version" content="e521fa0" />
   <script>
 /* Arranque de la página estática (Fase 3, GitHub Pages: un sitio <organización>.github.io por empresa).
  * tools/construir-web.js lo inserta en dos páginas, junto con <meta name="fpv-rpc"> (la URL /exec del proyecto
@@ -4170,7 +4170,7 @@ html[data-ui="v2"] .brand .title h1, html[data-ui="v2"] .companyline {
     var items = (S() && S().items) || [];
     if(items === conteoRef) return conteo;
     conteoRef = items; conteo = {};
-    var base = (typeof filterByQuery === 'function') ? filterByQuery(items, '') : items;
+    var base = (typeof filterByQuery === 'function') ? filterByQuery(items, '', true) : items; // sin el tope de 500 libres
     FILTROS.forEach(function(f){ conteo[f.k] = 0; });
     for(var i = 0; i < base.length; i++){ var it = base[i]; for(var j = 1; j < FILTROS.length; j++) if(FILTROS[j].k !== 'cedibles' && pasa(FILTROS[j].k, it)) conteo[FILTROS[j].k]++; }
     conteo[''] = base.length;
@@ -9141,7 +9141,9 @@ function clearAuthFromLS(){
     }
 
     
-    function filterByQuery(items, q){
+    // sinTope: sin el límite de 500 libres de la cuadrícula (solo para CONTAR: los botones de filtro deben coincidir
+    // con el total del encabezado aunque la cuadrícula dibuje como máximo 500 libres).
+    function filterByQuery(items, q, sinTope){
   var term = String(q).toLowerCase().trim();
 
   var isInRange = function(it) {
@@ -9190,7 +9192,7 @@ function clearAuthFromLS(){
      }
 
      var result = [].concat(selectedItems, occupiedItems);
-     if (freeItems.length > 0) result = result.concat(freeItems.slice(0, 500));
+     if (freeItems.length > 0) result = result.concat(sinTope ? freeItems : freeItems.slice(0, 500));
      result.sort(function(a, b) { return parseInt(a.num, 10) - parseInt(b.num, 10); });
      return result;
   }
