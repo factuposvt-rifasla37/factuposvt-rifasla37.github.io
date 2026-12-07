@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
   <meta name="referrer" content="no-referrer" />
   <meta name="fpv-rpc" content="https://script.google.com/macros/s/AKfycbxLHK-Tq_85fpCtvNVzYzJbC-AuufznTXynMkY0G78PVHbzvVs_DxkuJAUf8j_2T4tU6g/exec" />
-  <meta name="fpv-version" content="4746734" />
+  <meta name="fpv-version" content="769d48b" />
   <script>
 /* Arranque de la página estática (Fase 3, GitHub Pages: un sitio <organización>.github.io por empresa).
  * tools/construir-web.js lo inserta en dos páginas, junto con <meta name="fpv-rpc"> (la URL /exec del proyecto
@@ -292,9 +292,22 @@
       var pro = { aurora: '#F6F7FB', obsidian: '#0A0B0E', champagne: '#FAF6EE', prism: '#0B0A1F',
         cyber: '#0D0524', imperio: '#0A0806', carnaval: '#FF2E88', boreal: '#061426', volcan: '#120403', titanio: '#1C2026' }[t];
       if(pro){ d.setAttribute('data-pro', '1'); try{ var mc = document.querySelector('meta[name="theme-color"]'); if(mc) mc.setAttribute('content', pro); }catch(_e){} }
-      var lite = (navigator.deviceMemory && navigator.deviceMemory <= 2) || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4) ||
+    }catch(_e){}
+  })();
+  </script>
+  <!-- ⚡ MODO LIGERO (las dos interfaces, desde el primer pintado): celulares Android de gama baja o media, ahorro de
+       datos o "reducir movimiento". Mismo diseño y colores, sin lo que un celular modesto no alcanza a dibujar fluido:
+       desenfoques de fondo, animaciones de las casillas, sombras pesadas y nada que se mueva sin parar.
+       Señales de Chrome/Samsung Internet (navigator.deviceMemory existe solo allí): 4 GB de memoria o menos, o 4
+       núcleos o menos. Safari (iPhone) no las da: el iPhone conserva la versión completa. -->
+  <script>
+  (function(){
+    try{
+      var n = navigator || {}, d = document.documentElement;
+      var lite = (n.deviceMemory && (n.deviceMemory <= 4 || (n.hardwareConcurrency && n.hardwareConcurrency <= 4))) ||
+                 (n.connection && n.connection.saveData) ||
                  (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
-      if(lite) d.setAttribute('data-lite', '1');
+      if(lite){ d.setAttribute('data-lite', '1'); d.classList.add('fx-lite'); }
     }catch(_e){}
   })();
   </script>
@@ -1651,7 +1664,8 @@ body.view-public #btnCancelBD {
 .vs-bulb.green {
     background: #10B981;
     box-shadow: 0 0 8px #10B981;
-    animation: pulseLive 2s infinite;
+    /* ⚡ 3 pulsos y queda encendido: en bucle obligaba a repintar sin parar (batería y fluidez en celulares modestos) */
+    animation: pulseLive 2s 3;
 }
 .vs-bulb.red {
     background: #EF4444;
@@ -2560,6 +2574,25 @@ body.view-public .range-filters {
   0% { transform: scale(1); }
   100% { transform: scale(1.08); box-shadow: 0 0 0 25px rgba(16, 185, 129, 0.08); }
 }
+
+/* =========================================================
+   ⚡ MODO LIGERO (html[data-lite="1"], ver el inicio de la página): celulares Android de gama baja o media.
+   Medido con la CPU 6× más lenta (tests/preview/capturas/fluidez.js): cada fotograma recalcula la visibilidad de
+   las ~1.000 casillas, así que lo que más frena es todo lo que obliga a dibujar fotogramas o a re-desenfocar:
+   - desenfoques de fondo (backdrop-filter): la pestaña COBRO, el contador y las ventanas re-desenfocaban la
+     cuadrícula en cada fotograma del desplazamiento; sin desenfoque se ve igual de claro;
+   - animaciones y transiciones de las casillas: el toque se ve al instante, sin fotogramas de más;
+   - animaciones sin fin (focos, bordes giratorios, brillos): quedan quietas.
+   Mismos colores, tema y diseño. Solo aspecto: no cambia lo que hace ningún botón.
+   ========================================================= */
+html[data-lite="1"] *, html[data-lite="1"] *::before, html[data-lite="1"] *::after {
+  -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
+}
+html[data-lite="1"] .grid > .tile, html[data-lite="1"] .grid > .tile *,
+html[data-lite="1"] .grid > .tile::before, html[data-lite="1"] .grid > .tile::after,
+html[data-lite="1"] .grid > .tile *::before, html[data-lite="1"] .grid > .tile *::after { animation: none !important; transition: none !important; }
+html[data-lite="1"] .vs-bulb.green, html[data-lite="1"] .claim-success-overlay * { animation: none !important; }
+html[data-lite="1"] :is(#login, #restricted) .l-card::before, html[data-lite="1"] #login .l-btn-primary:not(:disabled)::after { animation: none !important; }
 
 /* =========================================================
    ⌨️ TECLADO ABC/123 (contraseña y buscador)
@@ -6999,6 +7032,8 @@ html[data-ui="v2"][data-theme="titanio"] .v2-cta .cta-main { font-size: 9px; let
 .tema-card.titanio .tc-ficha { border-radius: 7px; }
 html[data-ui="v2"][data-lite="1"][data-theme="titanio"] .grid > .tile.selected { animation: none; }
 html[data-ui="v2"][data-lite="1"][data-theme="titanio"] .grid > .tile:not(.selected) { box-shadow: inset 0 1px 0 #FFFFFF, inset 0 -1px 0 rgba(0, 0, 0, .2) !important; }
+html[data-ui="v2"][data-lite="1"][data-theme="titanio"] .grid > .tile { background: linear-gradient(115deg, transparent 30%, rgba(255, 255, 255, .6) 42%, transparent 54%), var(--placa) !important; }
+html[data-ui="v2"][data-lite="1"][data-theme="titanio"] .grid > .tile .num .nline { text-shadow: none; }
 html[data-ui="v2"][data-lite="1"][data-theme="titanio"] .fx-cielo { background: conic-gradient(from 210deg at 50% 32%, #E9EDF2, #B6BDC7 22%, #E3E7EC 42%, #A8B0BB 62%, #E6EAEF 84%, #E9EDF2); }
 </style>
 </head>
@@ -8780,17 +8815,41 @@ function clearAuthFromLS(){
     }
 
 
+    // ⚡ Logo liviano: los logos de Imgur de las empresas pesan de 0,2 a 1,6 MB (1024×1536) y se ven a 60–100 px; en
+    // un celular modesto con datos tardaban en llegar o no llegaban (se veía el ícono de boleta). Imgur entrega la
+    // misma imagen reducida desde la misma dirección con el sufijo "m" (320 px, 10–22 KB, nítida en pantallas 3×).
+    // Si la reducida fallara, se pone la original una vez.
+    function logoLigero(url){
+      var m = /^(https:\/\/i\.imgur\.com\/[A-Za-z0-9]{5,7})\.(png|jpe?g|gif|webp)$/i.exec(String(url || ''));
+      return m ? (m[1] + 'm.' + m[2]) : String(url || '');
+    }
+    function ponerLogo(img, url){
+      if(!img) return;
+      var ligero = logoLigero(url);
+      if(ligero !== url){
+        img.setAttribute('data-logo-original', url);
+        if(!img._logoRespaldo){
+          img._logoRespaldo = true;
+          img.addEventListener('error', function(){
+            var o = img.getAttribute('data-logo-original');
+            if(o && img.getAttribute('src') !== o && img.getAttribute('src') === logoLigero(o)) img.src = o;
+          });
+        }
+      } else {
+        img.removeAttribute('data-logo-original');
+      }
+      if(img.getAttribute('src') !== ligero) img.src = ligero;
+    }
+
     function setBrand(){
   // 1) Definimos la URL del logo (prioridad: APP.logoUrl)
   var url = (APP && APP.logoUrl) ? String(APP.logoUrl) : (state.logoUrl || '');
 
   // 2) Solo asignamos si hay URL válida
   if(url){
-    if($logo) $logo.src = url;
-    if($loadLogo) $loadLogo.src = url;
-
-    var loginImg = document.getElementById('loginLogoImg');
-    if(loginImg) loginImg.src = url;
+    ponerLogo($logo, url);
+    ponerLogo($loadLogo, url);
+    ponerLogo(document.getElementById('loginLogoImg'), url);
   }
 
   // 3) Configurar nombre de la App
@@ -9643,73 +9702,73 @@ function renderGrid(forceRebuild){
 
   var key = q + '|' + state.shown.map(function(it){ return String(it && it.num || ''); }).join(',');
 
-  // 1. Actualización ligera (sin parpadeos)
+  // Estado visual de una boleta (clase, etiqueta y firma). La firma resume TODO lo que se ve de la casilla.
+  var tileState = function(it, sel){
+    var isFree = isItemFree(it);
+    var isPartial = !!it.isPartiallyOccupied; // ✅ Bandera Parcial
+    var ab = Number(it.abonoTotal || 0) || 0;
+    var hasAb = (!isFree && ab > 0);
+    var saldo = (it.saldo != null) ? Number(it.saldo) : NaN;
+    var isCancelled = !!(it.isCancelled === true || it.isCancelled === 1 || it.isCancelled === '1') || (!isFree && !isNaN(saldo) && saldo <= 0);
+    // ✅ INYECCIÓN DE ESTILO VIOLETA SI ES PARCIAL
+    var clsState = isCancelled ? 'cancelled' : (isPartial ? 'partial-busy' : (isFree ? (it.isOwner ? 'free' : 'free-global') : (hasAb ? 'takenPay' : 'taken0')));
+    var badge = isCancelled ? 'CANCELADA' : (isPartial ? 'CEDIBLE' : (isFree ? (it.isOwner ? 'LIBRE' : 'LIBRE ✨') : (hasAb ? 'ABONADA' : 'OCUPADA')));
+    var saldoAttr = String((it.saldo != null) ? it.saldo : '');
+    return { isFree: isFree, isPartial: isPartial, ab: ab, hasAb: hasAb, saldo: saldo, isCancelled: isCancelled, clsState: clsState, badge: badge, saldoAttr: saldoAttr,
+      // ⚡ Fase 4: firma del estado visual; si no cambió, NO se toca el DOM (antes: 10.000 escrituras por toque).
+      sig: clsState + '|' + (sel ? 1 : 0) + '|' + (isFree ? 1 : 0) + '|' + ab + '|' + saldoAttr + '|' + badge + '|' + (it.hermano || '') };
+  };
+  // Pone una casilla ya creada al día. Solo escribe en el DOM si su firma cambió.
+  var syncTile = function(tile, it){
+    var num = String(it.num || '');
+    var sel = state.selected.has(num);
+    var st = tileState(it, sel);
+    if(tile._sig === st.sig) return;
+    var prevHerm = tile._herm;
+    tile._sig = st.sig;
+
+    tile.className = 'tile ' + st.clsState + (sel ? ' selected' : '');
+    tile.setAttribute('data-free', st.isFree ? '1' : '0');
+    tile.setAttribute('data-ab', String(st.ab || 0));
+    tile.setAttribute('data-saldo', st.saldoAttr);
+
+    var badgeEl = tile.querySelector('.badge');
+    if(badgeEl && badgeEl.textContent !== st.badge) badgeEl.textContent = st.badge;
+
+    if(prevHerm !== (it.hermano || '')){
+      tile._herm = it.hermano || '';
+      var numEl = tile.querySelector('.num');
+      if(numEl) numEl.innerHTML = renderNumLines(num, it.hermano);
+    }
+  };
+
+  // 1. Misma lista: actualización ligera (sin parpadeos)
   if(!forceRebuild && state._gridKey === key && state._tileEls){
     for(var i=0;i<state.shown.length;i++){
-      var it = state.shown[i] || {};
-      var num = String(it.num || '');
-      var tile = state._tileEls[num];
-      if(!tile) continue;
-
-      var isFree = isItemFree(it);
-      var sel = state.selected.has(num);
-      var isPartial = !!it.isPartiallyOccupied; // ✅ Bandera Parcial
-
-      var ab = Number(it.abonoTotal || 0) || 0;
-      var hasAb = (!isFree && ab > 0);
-
-      var saldo = (it && it.saldo != null) ? Number(it.saldo) : NaN;
-      var isCancelled = !!(it && (it.isCancelled === true || it.isCancelled === 1 || it.isCancelled === '1')) || (!isFree && !isNaN(saldo) && saldo <= 0);
-
-      // ✅ INYECCIÓN DE ESTILO VIOLETA SI ES PARCIAL
-      var clsState = isCancelled ? 'cancelled' : (isPartial ? 'partial-busy' : (isFree ? (it.isOwner ? 'free' : 'free-global') : (hasAb ? 'takenPay' : 'taken0')));
-      var badgeTxt = isCancelled ? 'CANCELADA' : (isPartial ? 'CEDIBLE' : (isFree ? (it.isOwner ? 'LIBRE' : 'LIBRE ✨') : (hasAb ? 'ABONADA' : 'OCUPADA')));
-      var saldoAttr = String((it && it.saldo != null) ? it.saldo : '');
-      // ⚡ Fase 4: firma del estado visual; si no cambió, NO se toca el DOM (antes: 10.000 escrituras por toque).
-      var sig = clsState + '|' + (sel ? 1 : 0) + '|' + (isFree ? 1 : 0) + '|' + ab + '|' + saldoAttr + '|' + badgeTxt + '|' + (it.hermano || '');
-      if(tile._sig === sig) continue;
-      var prevHerm = tile._herm;
-      tile._sig = sig;
-
-      tile.className = 'tile ' + clsState + (sel ? ' selected' : '');
-      tile.setAttribute('data-free', isFree ? '1' : '0');
-      tile.setAttribute('data-ab', String(ab || 0));
-      tile.setAttribute('data-saldo', saldoAttr);
-
-      var badgeEl = tile.querySelector('.badge');
-      if(badgeEl && badgeEl.textContent !== badgeTxt) badgeEl.textContent = badgeTxt;
-
-      if(prevHerm !== (it.hermano || '')){
-        tile._herm = it.hermano || '';
-        var numEl = tile.querySelector('.num');
-        if(numEl) numEl.innerHTML = renderNumLines(num, it.hermano);
-      }
+      var itL = state.shown[i] || {};
+      var tileL = state._tileEls[String(itL.num || '')];
+      if(tileL) syncTile(tileL, itL);
     }
     return;
   }
 
-  // 2. Reconstrucción completa del DOM
-  // ⚡ Fase 4: se pinta primero lo visible (bloque inicial) y el resto en bloques por cuadro de animación;
-  // los toques se atienden con UN solo escuchador en la cuadrícula (antes: 8 por casilla = ~80.000).
+  // 2. Lista distinta (otra búsqueda, una selección que corre la ventana de 500 libres, una venta…).
+  // ⚡ Las casillas ya creadas se REUTILIZAN: state._tileEls guarda también las que salieron de la vista, y solo se
+  // crean las que faltan, se mueven las que cambian de lugar y se quitan las que sobran. Antes se recreaban TODAS
+  // (~1.000 en una empresa real) cada vez que la lista cambiaba, también al tocar UNA boleta libre: era el freno al
+  // elegir y al buscar en los celulares modestos. Una casilla se reutiliza solo si su marcado es idéntico al que
+  // tendría nueva (mismo estado, botones y número); si no, se crea de nuevo, como antes.
+  // Los toques se atienden con UN solo escuchador en la cuadrícula (antes: 8 por casilla = ~80.000).
   state._gridKey = key;
-  state._tileEls = {};
   setupGridDelegation();
   var buildToken = (state._buildToken = (state._buildToken || 0) + 1);
+  if(forceRebuild || !state._tileEls || (state._tileN || 0) > 4000){ state._tileEls = {}; state._tileN = 0; }
+  var cache = state._tileEls;
+  // Marcado de una casilla SIN la selección (la selección es solo una clase, la pone syncTile/adopt).
   var tileHtml = function(it){
-    var isFree = isItemFree(it);
-    var sel = state.selected.has(it.num);
-    var isPartial = !!it.isPartiallyOccupied; // ✅ Bandera Parcial
-
-    var ab = Number(it && it.abonoTotal || 0) || 0;
-    var hasAb = (!isFree && ab > 0);
-
-    var saldo = (it && it.saldo != null) ? Number(it.saldo) : NaN;
-    var isCancelled = !!(it && (it.isCancelled === true || it.isCancelled === 1 || it.isCancelled === '1')) || (!isFree && !isNaN(saldo) && saldo <= 0);
-
-    // ✅ ASIGNACIÓN DE CLASE Y BADGE
-    var clsState = isCancelled ? 'cancelled' : (isPartial ? 'partial-busy' : (isFree ? (it.isOwner ? 'free' : 'free-global') : (hasAb ? 'takenPay' : 'taken0')));
-    var cls = 'tile ' + clsState + (sel ? ' selected' : '');
-    var badge = isCancelled ? 'CANCELADA' : (isPartial ? 'CEDIBLE' : (isFree ? (it.isOwner ? 'LIBRE' : 'LIBRE ✨') : (hasAb ? 'ABONADA' : 'OCUPADA')));
+    var st = tileState(it, false);
+    var cls = 'tile ' + st.clsState;
+    var isFree = st.isFree, isPartial = st.isPartial, ab = st.ab, saldo = st.saldo;
 
     // ✅ INYECTAR BOTÓN "i" SOLO SI ES PARCIAL Y EL INTERRUPTOR ESTÁ EN "SI"
     var infoBtnHtml = (state.canCederApp && isPartial) ? '<div class="info-claim-btn" title="Ver información / Reclamar" onclick="event.stopPropagation(); openClaimInfoModal(\'' + escapeAttr(it.num) + '\', \'' + escapeAttr(it.vendedorActual) + '\');">i</div>' : '';
@@ -9719,12 +9778,12 @@ function renderGrid(forceRebuild){
 
     var abHtml = '';
     var negSaldoHtml = '';
-    if(isCancelled && !isNaN(saldo) && saldo < 0){
+    if(st.isCancelled && !isNaN(saldo) && saldo < 0){
       var sTxt = formatMilesDotsFromDigits(String(Math.abs(Math.round(saldo))));
       negSaldoHtml = '<div class="negSaldo">-$ ' + escapeHtml(sTxt) + '</div>';
     }
 
-    if(!isCancelled && hasAb){
+    if(!st.isCancelled && st.hasAb){
       var abTxt = formatMilesDotsFromDigits(String(Math.round(ab)));
       abHtml = '<div class="abBubble" title="Abonos acumulados">$ ' + escapeHtml(abTxt) + '</div>';
     }
@@ -9734,7 +9793,7 @@ function renderGrid(forceRebuild){
         ' data-num="' + escapeAttr(it.num) + '"' +
         ' data-free="' + (isFree ? '1' : '0') + '"' +
         ' data-ab="' + escapeAttr(String(ab || 0)) + '"' +
-        ' data-saldo="' + escapeAttr(String((it && it.saldo != null) ? it.saldo : '')) + '"' +
+        ' data-saldo="' + escapeAttr(st.saldoAttr) + '"' +
       '>' +
         '<div class="selMark" aria-hidden="true">✓</div>' +
         infoBtnHtml + // Botón "i" para reclamar (derecha)
@@ -9742,34 +9801,85 @@ function renderGrid(forceRebuild){
         abHtml +
         negSaldoHtml +
         '<div class="num">' + renderNumLines(it.num, it.hermano) + '</div>' +
-        '<div class="badge">' + badge + '</div>' +
+        '<div class="badge">' + st.badge + '</div>' +
       '</button>';
   };
+  // Casilla recién creada: queda en la memoria de casillas con su marcado, su firma y la selección.
+  var adopt = function(el, it, h){
+    var num = String(it.num || '');
+    var sel = state.selected.has(num);
+    if(!cache[num]) state._tileN = (state._tileN || 0) + 1;
+    cache[num] = el;
+    el._h = h;
+    el._herm = it.hermano || '';
+    el._sig = tileState(it, sel).sig;
+    if(sel) el.classList.add('selected');
+  };
   var list = state.shown;
-  var indexTiles = function(){
-    var tiles = $grid.children;
-    for(var i=0;i<tiles.length;i++){
-      var t = tiles[i];
-      if(t._indexed) continue;
-      t._indexed = true;
-      t._herm = (itemByNum(t.getAttribute('data-num')) || {}).hermano || '';
-      var n = t.getAttribute('data-num') || '';
-      if(n) state._tileEls[String(n)] = t;
+  var bases = new Array(list.length); // marcado de cada casilla, calculado solo cuando hace falta
+  var base = function(i){ return bases[i] !== undefined ? bases[i] : (bases[i] = tileHtml(list[i])); };
+
+  // Deja en la cuadrícula exactamente las casillas list[0..hasta), en orden: reutiliza las que existen (con su
+  // marcado idéntico), crea de una vez las que faltan y quita las que sobran.
+  var acomodar = function(hasta){
+    var els = new Array(hasta), faltan = [], hsF = [];
+    for(var a=0;a<hasta;a++){
+      var el0 = cache[String(list[a].num || '')];
+      if(el0 && el0._h === base(a)){ els[a] = el0; syncTile(el0, list[a]); }
+      else { faltan.push(a); hsF.push(base(a)); }
     }
+    if(faltan.length){
+      var tpl = document.createElement('template');
+      tpl.innerHTML = hsF.join('');
+      var nuevos = Array.prototype.slice.call(tpl.content.children);
+      for(var b=0;b<faltan.length;b++){ adopt(nuevos[b], list[faltan[b]], hsF[b]); els[faltan[b]] = nuevos[b]; }
+    }
+    var cur = $grid.firstChild;
+    for(var m=0;m<els.length;m++){
+      if(els[m] === cur) cur = cur.nextSibling;
+      else $grid.insertBefore(els[m], cur);
+    }
+    while(cur){ var nx = cur.nextSibling; $grid.removeChild(cur); cur = nx; }
   };
-  var FIRST = 240, STEP = 900;
-  $grid.innerHTML = list.slice(0, FIRST).map(tileHtml).join('');
-  indexTiles();
-  var pos = FIRST;
-  var pump = function(){
-    if(buildToken !== state._buildToken) return; // otra reconstrucción tomó el relevo
-    if(pos >= list.length) return;
-    $grid.insertAdjacentHTML('beforeend', list.slice(pos, pos + STEP).map(tileHtml).join(''));
-    pos += STEP;
-    indexTiles();
+
+  // 2a. Buscando: primero lo que cabe en la pantalla (60 ≈ dos pantallas de un celular) y el resto cuando el
+  // vendedor deja de escribir (si escribe otra letra, ese resto ya no se dibuja). Antes cada tecla dibujaba hasta
+  // 500 casillas que nadie alcanzaba a ver: era el freno al buscar en los celulares modestos.
+  if(q && list.length > 60){
+    acomodar(60);
+    setTimeout(function(){ if(buildToken === state._buildToken) acomodar(list.length); }, 350);
+    return;
+  }
+
+  var reuse = 0;
+  for(var r=0;r<list.length;r++){ var c0 = cache[String(list[r].num || '')]; if(c0 && c0._h === base(r)) reuse++; }
+
+  if(!list.length || reuse < list.length * 0.5){
+    // 2b. Casi todo es nuevo (primera carga): se pinta primero lo visible (bloque inicial) y el resto en bloques
+    // por cuadro de animación.
+    var put = function(from, to, first){
+      var hs = [];
+      for(var h=from; h<Math.min(to, list.length); h++) hs.push(base(h));
+      if(first) $grid.innerHTML = hs.join(''); else $grid.insertAdjacentHTML('beforeend', hs.join(''));
+      var kids = $grid.children, k0 = kids.length - hs.length;
+      for(var k=0;k<hs.length;k++) adopt(kids[k0 + k], list[from + k], hs[k]);
+    };
+    var FIRST = 240, STEP = 900;
+    put(0, FIRST, true);
+    var pos = FIRST;
+    var pump = function(){
+      if(buildToken !== state._buildToken) return; // otra reconstrucción tomó el relevo
+      if(pos >= list.length) return;
+      put(pos, pos + STEP, false);
+      pos += STEP;
+      if(pos < list.length) (window.requestAnimationFrame || setTimeout)(pump);
+    };
     if(pos < list.length) (window.requestAnimationFrame || setTimeout)(pump);
-  };
-  if(pos < list.length) (window.requestAnimationFrame || setTimeout)(pump);
+    return;
+  }
+
+  // 2c. La mayoría ya existe (tocar una boleta, borrar la búsqueda, una venta): todo de una vez, reutilizando.
+  acomodar(list.length);
 }
 
 // ⚡ Fase 4: delegación de eventos de las casillas (mismo comportamiento que setupTileTap, un solo escuchador).
@@ -13269,7 +13379,9 @@ function showPremiumClaimSuccess(numBoleta) {
     var img = $(id);
     if (!img) return;
     function cambiar() { if (img.getAttribute('src') !== BOLETA) { img.setAttribute('src', BOLETA); img.classList.add('fx-sin-logo'); } }
-    img.addEventListener('error', cambiar);
+    // Después de los demás escuchadores: si la app ya puso otra imagen (el logo original cuando falla el reducido,
+    // ver ponerLogo en src/Index.html), esa está cargando y no se reemplaza.
+    img.addEventListener('error', function () { despues(function () { if (img.complete && img.naturalWidth === 0) cambiar(); }, 0); });
     img.addEventListener('load', function () { if (img.getAttribute('src') !== BOLETA) img.classList.remove('fx-sin-logo'); });
     if (!img.getAttribute('src') || (img.complete && img.naturalWidth === 0)) cambiar();
   });
