@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
   <meta name="referrer" content="no-referrer" />
   <meta name="fpv-rpc" content="https://script.google.com/macros/s/AKfycbxLHK-Tq_85fpCtvNVzYzJbC-AuufznTXynMkY0G78PVHbzvVs_DxkuJAUf8j_2T4tU6g/exec" />
-  <meta name="fpv-version" content="e9efba1" />
+  <meta name="fpv-version" content="ac56188" />
   <script>
 /* Arranque de la página estática (Fase 3, GitHub Pages: un sitio <organización>.github.io por empresa).
  * tools/construir-web.js lo inserta en dos páginas, junto con <meta name="fpv-rpc"> (la URL /exec del proyecto
@@ -8943,6 +8943,18 @@ function clearAuthFromLS(){
       return true;
     }
 
+    // Abre una dirección en una pestaña nueva y dice si se abrió (con 'noopener', como arriba, window.open devuelve
+    // null por norma y no se sabe). Llamar dentro del toque, sin esperas antes: si no, el navegador la bloquea.
+    function abrirPestana(url){
+      if(!url) return false;
+      saveUiSnapshot();
+      var win = null;
+      try{ win = window.open(url, '_blank'); }catch(_e){}
+      if(!win) return false;
+      try{ win.opener = null; }catch(_e){} // la página abierta no puede manejar esta
+      return true;
+    }
+
 
     // ⚡ Logo liviano: los logos de Imgur de las empresas pesan de 0,2 a 1,6 MB (1024×1536) y se ven a 60–100 px; en
     // un celular modesto con datos tardaban en llegar o no llegaban (se veía el ícono de boleta). Imgur entrega la
@@ -10430,7 +10442,8 @@ function setupGridDelegation(){
    ========================================================= */
 /* =========================================================
    ✅ MODAL BOLETAS DIGITALES (tras registrar y en B-Digitales)
-   - Botón "Enviar": abre directo el enlace de la boleta (visor de Notificaciones!AV2), sin pasar por WhatsApp.
+   - Botón "Enviar": una boleta → abre directo su enlace (visor de Notificaciones!AV2); varias → WhatsApp con el
+     mensaje completo (cada boleta con su enlace).
    ========================================================= */
 function showModalBoletasDigitales(bundle){
   // bundle trae: { items, message, waUrl, phone, ... }
@@ -10444,7 +10457,6 @@ function showModalBoletasDigitales(bundle){
   // Enlaces de las boletas (los arma el servidor con la URL de Notificaciones!AV2)
   var links = items.map(function(it){ return String((it && it.url) || '').trim(); })
                    .filter(function(u){ return /^https?:\/\//i.test(u); });
-  function etiquetaEnviar(i){ return '📲 Enviar' + (links.length > 1 ? ' ' + (i + 1) + '/' + links.length : ''); }
 
   // 1. CONSTRUCCIÓN DEL MENSAJE (Visual para el Textarea)
   // Nota: Usamos el que viene del servidor si existe, sino lo reconstruimos.
@@ -10470,6 +10482,13 @@ function showModalBoletasDigitales(bundle){
       msgLines.push("¡Mucha suerte! 🍀");
       fullMessage = msgLines.join("\n");
   }
+
+  // "Enviar": una boleta → abre su enlace; varias → WhatsApp directo al cliente con el mensaje completo (cada boleta
+  // con su enlace; sin teléfono, WhatsApp deja elegir el contacto). Sin enlaces válidos no hay nada que enviar.
+  var varias = links.length > 1;
+  var enviarA = !links.length ? ''
+    : varias ? (String(bundle.waUrl || '').trim() || ('https://wa.me/?text=' + encodeURIComponent(fullMessage)))
+    : links[0];
 
   // Título de la ventana
   var title = items.length === 1 
@@ -10506,7 +10525,7 @@ function showModalBoletasDigitales(bundle){
       '<div class="bo-actions">',
         '<button id="bdm_copy" style="background:#F1F5F9; color:#475569;">📋 Copiar Todo</button>',
         // Deshabilitado si no hay enlace de boleta válido
-        '<button id="bdm_share" class="btn primary" ' + (links.length ? '' : 'disabled style="opacity:0.5"') + '>' + etiquetaEnviar(0) + '</button>',
+        '<button id="bdm_share" class="btn primary" ' + (enviarA ? '' : 'disabled style="opacity:0.5"') + '>📲 Enviar</button>',
       '</div>',
     '</div>'
   ].join('');
@@ -10543,33 +10562,18 @@ function showModalBoletasDigitales(bundle){
       });
     }
 
-    // BOTÓN ENVIAR: abre el enlace de la boleta en una pestaña nueva, en el mismo toque (después el navegador lo
-    // bloquearía). Con varias boletas, cada toque abre la siguiente ("Enviar 2/3"); al abrir la última se cierra.
+    // BOTÓN ENVIAR (ver enviarA): se abre dentro del mismo toque (después el navegador lo bloquearía) y la ventana
+    // se cierra. Si el navegador lo bloquea, se copia el enlace (o el mensaje, con varias) para pegarlo a mano; el
+    // aviso va en el botón (toast() está desactivado en la página).
     var $share = el('bdm_share');
     if($share){
-      var abiertas = 0, ultimo = 0;
       $share.addEventListener('click', function(){
-        // Un doble toque no salta una boleta. Por hora y no con temporizador: en segundo plano el navegador los frena.
-        var desde = Date.now() - ultimo; // negativo si el reloj del celular se atrasó: no frena
-        if(!links.length || (desde >= 0 && desde < 700)) return;
-        var url = links[abiertas];
-        saveUiSnapshot();
-        var win = null;
-        try{ win = window.open(url, '_blank'); }catch(_e){}
-        if(!win){
-          // Bloqueado: se copia el enlace para pegarlo a mano y la ventana sigue abierta. El aviso va en el botón
-          // (toast() está desactivado en la página).
-          copyTextToClipboard(url).then(function(ok){
-            $share.textContent = ok ? 'Enlace copiado ✅' : 'Copia el enlace';
-            setTimeout(function(){ $share.textContent = etiquetaEnviar(abiertas); }, 2000);
-          });
-          return;
-        }
-        try{ win.opener = null; }catch(_e){} // la página de la boleta no puede manejar esta
-        ultimo = Date.now();
-        abiertas++;
-        if(abiertas >= links.length){ closeModal(); return; }
-        $share.textContent = etiquetaEnviar(abiertas);
+        if(!enviarA) return;
+        if(abrirPestana(enviarA)){ closeModal(); return; }
+        copyTextToClipboard(varias ? fullMessage : enviarA).then(function(ok){
+          $share.textContent = !ok ? (varias ? 'Copia el mensaje' : 'Copia el enlace') : (varias ? 'Mensaje copiado ✅' : 'Enlace copiado ✅');
+          setTimeout(function(){ $share.textContent = '📲 Enviar'; }, 2000);
+        });
       });
     }
   })();
@@ -12409,9 +12413,8 @@ async function generarLinkBoletaDigital(num){
     // Nombre de la App (Empresa)
     var empresa = (typeof APP !== 'undefined' && APP.appName) ? APP.appName : 'Nuestra Empresa';
 
-    // ✅ EXTRAEMOS LA URL CON TELÉFONO QUE VIENE DEL SERVIDOR
-    // El backend (api_generarLinkBoleta) ya devuelve res.whatsapp.waUrl con el número incluido.
-    var serverWaUrl = (res.whatsapp && res.whatsapp.waUrl) ? res.whatsapp.waUrl : '';
+    // "Enviar" abre directo el enlace de la boleta (como al registrar una sola); sin enlace válido queda deshabilitado
+    var enlaceOk = /^https?:\/\//i.test(link);
 
     // 4. CONSTRUCCIÓN DEL MENSAJE PREMIUM
     
@@ -12460,7 +12463,7 @@ var fullMessage = (
       '<div class="mfooter">',
         '<div class="bo-actions">',
           '<button id="lk_copy" style="background:#F1F5F9; color:#475569;">📋 Copiar</button>',
-          '<button id="lk_wa" class="btn primary">📲 Enviar WA</button>',
+          '<button id="lk_wa" class="btn primary" ' + (enlaceOk ? '' : 'disabled style="opacity:0.5"') + '>📲 Enviar</button>',
         '</div>',
       '</div>'
     ].join('');
@@ -12494,24 +12497,17 @@ var fullMessage = (
         });
       }
 
-      // --- BOTÓN WHATSAPP (CORREGIDO) ---
+      // --- BOTÓN ENVIAR: abre el enlace de la boleta en una pestaña nueva, en el mismo toque, y cierra ---
+      // Si el navegador lo bloquea: copia el enlace y lo dice en el botón (toast() está desactivado).
       var $wa = el('lk_wa');
       if($wa){
         $wa.addEventListener('click', function(){
-          if($wa.dataset.busy === '1') return;
-          $wa.dataset.busy = '1';
-          
-          // 🔴 CORRECCIÓN AQUÍ:
-          // Antes creabas una URL genérica ignorando el teléfono.
-          // Ahora usamos 'serverWaUrl' si existe (tiene el teléfono), o fallback a genérico.
-          var finalWaUrl = serverWaUrl || ("https://wa.me/?text=" + encodeURIComponent(fullMessage));
-          
-          openWhatsAppSafe(finalWaUrl);
-          
-          setTimeout(function(){
-             closeModal();
-             $wa.dataset.busy = '0';
-          }, 1500);
+          if(!enlaceOk) return;
+          if(abrirPestana(link)){ closeModal(); return; }
+          copyTextToClipboard(link).then(function(ok){
+            $wa.textContent = ok ? 'Enlace copiado ✅' : 'Copia el enlace';
+            setTimeout(function(){ $wa.textContent = '📲 Enviar'; }, 2000);
+          });
         });
       }
     })();
