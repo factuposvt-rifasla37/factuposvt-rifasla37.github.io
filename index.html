@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
   <meta name="referrer" content="no-referrer" />
   <meta name="fpv-rpc" content="https://script.google.com/macros/s/AKfycbxLHK-Tq_85fpCtvNVzYzJbC-AuufznTXynMkY0G78PVHbzvVs_DxkuJAUf8j_2T4tU6g/exec" />
-  <meta name="fpv-version" content="ac56188" />
+  <meta name="fpv-version" content="e962190" />
   <script>
 /* Arranque de la página estática (Fase 3, GitHub Pages: un sitio <organización>.github.io por empresa).
  * tools/construir-web.js lo inserta en dos páginas, junto con <meta name="fpv-rpc"> (la URL /exec del proyecto
@@ -10485,7 +10485,8 @@ function showModalBoletasDigitales(bundle){
 
   // "Enviar": una boleta → abre su enlace; varias → WhatsApp directo al cliente con el mensaje completo (cada boleta
   // con su enlace; sin teléfono, WhatsApp deja elegir el contacto). Sin enlaces válidos no hay nada que enviar.
-  var varias = links.length > 1;
+  // Notificaciones!B11 = "No" (APP.enviarTexto): también con una boleta se envía el mensaje por WhatsApp.
+  var varias = links.length > 1 || (typeof APP !== 'undefined' && APP && APP.enviarTexto === true);
   var enviarA = !links.length ? ''
     : varias ? (String(bundle.waUrl || '').trim() || ('https://wa.me/?text=' + encodeURIComponent(fullMessage)))
     : links[0];
@@ -12413,8 +12414,10 @@ async function generarLinkBoletaDigital(num){
     // Nombre de la App (Empresa)
     var empresa = (typeof APP !== 'undefined' && APP.appName) ? APP.appName : 'Nuestra Empresa';
 
-    // "Enviar" abre directo el enlace de la boleta (como al registrar una sola); sin enlace válido queda deshabilitado
+    // "Enviar" abre directo el enlace de la boleta (como al registrar una sola); sin enlace válido queda deshabilitado.
+    // Notificaciones!B11 = "No" (APP.enviarTexto): en vez de la boleta, WhatsApp directo al cliente con el mensaje.
     var enlaceOk = /^https?:\/\//i.test(link);
+    var soloTexto = (typeof APP !== 'undefined' && APP && APP.enviarTexto === true);
 
     // 4. CONSTRUCCIÓN DEL MENSAJE PREMIUM
     
@@ -12503,9 +12506,11 @@ var fullMessage = (
       if($wa){
         $wa.addEventListener('click', function(){
           if(!enlaceOk) return;
-          if(abrirPestana(link)){ closeModal(); return; }
-          copyTextToClipboard(link).then(function(ok){
-            $wa.textContent = ok ? 'Enlace copiado ✅' : 'Copia el enlace';
+          var destino = !soloTexto ? link
+            : ((res.whatsapp && String(res.whatsapp.waUrl || '').trim()) || ('https://wa.me/?text=' + encodeURIComponent(fullMessage)));
+          if(abrirPestana(destino)){ closeModal(); return; }
+          copyTextToClipboard(soloTexto ? fullMessage : link).then(function(ok){
+            $wa.textContent = !ok ? (soloTexto ? 'Copia el mensaje' : 'Copia el enlace') : (soloTexto ? 'Mensaje copiado ✅' : 'Enlace copiado ✅');
             setTimeout(function(){ $wa.textContent = '📲 Enviar'; }, 2000);
           });
         });
