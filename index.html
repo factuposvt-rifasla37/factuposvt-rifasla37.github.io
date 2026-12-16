@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
   <meta name="referrer" content="no-referrer" />
   <meta name="fpv-rpc" content="https://script.google.com/macros/s/AKfycbxLHK-Tq_85fpCtvNVzYzJbC-AuufznTXynMkY0G78PVHbzvVs_DxkuJAUf8j_2T4tU6g/exec" />
-  <meta name="fpv-version" content="7c6af80" />
+  <meta name="fpv-version" content="c515507" />
   <script>
 /* Arranque de la página estática (Fase 3, GitHub Pages: un sitio <organización>.github.io por empresa).
  * tools/construir-web.js lo inserta en dos páginas, junto con <meta name="fpv-rpc"> (la URL /exec del proyecto
@@ -780,6 +780,14 @@ body.bd-active #btnCancelBD {
   transition: transform 0.1s; user-select: none;
 }
 .tile:active { transform: scale(0.96); }
+/* ⚡ Pie «Ver más» (tope de pantalla, ver VER_LOTE): toma el relleno inferior de la cuadrícula para que las barras
+   fijas no lo tapen. Sin animaciones ni sombras: cero costo al desplazarse. */
+html .grid.con-mas { padding-bottom: 12px !important; }
+.grid-mas { text-align: center; padding: 8px 12px 150px; }
+html[data-ui="v2"] .grid-mas { padding-bottom: calc(var(--v2-nav-h, 64px) + 130px); }
+.grid-mas p { margin: 0 0 10px; font-size: 13px; opacity: .75; }
+.grid-mas button { min-height: 46px; padding: 0 28px; border-radius: 14px; border: 1.5px solid currentColor; background: rgba(128,128,128,.12);
+  color: inherit; font: inherit; font-weight: 700; touch-action: manipulation; }
 
 .tile.free { border-color: #E2E8F0; }
 .tile.free .num { color: var(--ink); }
@@ -4279,6 +4287,7 @@ html[data-ui="v2"] .brand .title h1, html[data-ui="v2"] .companyline {
       fl.addEventListener('click', function(ev){
         var b = ev.target.closest ? ev.target.closest('button[data-f]') : null; if(!b) return;
         filtro = b.getAttribute('data-f');
+        if(window.__verReiniciar) window.__verReiniciar(); // cada filtro empieza en su primer lote
         pintarFiltros();
         if(typeof renderGrid === 'function') renderGrid();
         try{ window.scrollTo({ top: 0, behavior: 'auto' }); }catch(_e){ window.scrollTo(0, 0); }
@@ -9451,6 +9460,7 @@ function clearAuthFromLS(){
         } else {
             state.rangeFilter = { min: min, max: max };
         }
+        state._verN = 0;
         renderPublicRangeFilters(); 
         renderGrid(true); 
         
@@ -9841,6 +9851,37 @@ function exitCobroMode() {
     }
 }
     
+// ⚡ TOPE DE PANTALLA (2026-12-16). Una vendedora con 2.215 boletas (2.157 vendidas) dejó la app sin responder al
+// desplazar: lo que cuesta crece con el largo de la lista. Ahora la cuadrícula muestra VER_LOTE boletas y un pie
+// «Ver más» agrega otro lote; buscar y los filtros rápidos siguen viendo TODAS. 0 = sin tope.
+var VER_LOTE = 100;
+function _verMasOcultar(){
+  var f = document.getElementById('gridMas');
+  if(f) f.style.display = 'none';
+  if($grid && $grid.classList) $grid.classList.remove('con-mas');
+}
+function _verMasPintar(total, mostradas){
+  try{
+    var f = document.getElementById('gridMas');
+    if(mostradas >= total){ _verMasOcultar(); return; }
+    if(!f){
+      f = document.createElement('div'); f.id = 'gridMas'; f.className = 'grid-mas';
+      f.innerHTML = '<p></p><button type="button">Ver más</button>';
+      $grid.parentNode.insertBefore(f, $grid.nextSibling);
+      f.querySelector('button').addEventListener('click', function(){
+        state._verN = (state._verN || VER_LOTE) + VER_LOTE;
+        try{ if(typeof _cambioPantalla === 'function') _cambioPantalla(); }catch(_e){} // un 2.º toque no debe caer en una boleta nueva
+        renderGrid();
+      });
+    }
+    f.querySelector('p').textContent = 'Mostrando ' + mostradas + ' de ' + total + '. Para ir a una boleta usa el buscador o los filtros.';
+    f.querySelector('button').textContent = 'Ver ' + Math.min(VER_LOTE, total - mostradas) + ' más';
+    f.style.display = '';
+    $grid.classList.add('con-mas');
+  }catch(_e){}
+}
+window.__verReiniciar = function(){ state._verN = 0; }; // al cambiar de filtro rápido, vuelve al primer lote
+
 // =========================================================
 // ⚡ VENTANA DE LA CUADRÍCULA (2026-12-07). Con muchas boletas solo se dibujan las filas que se ven y VG_EXTRA filas
 // arriba y abajo (~50 casillas de ~1.000). Dos huecos (#gridHuecoA arriba, #gridHuecoB abajo) ocupan el alto de las
@@ -10017,12 +10058,24 @@ function _visiblesGrid(){
 
 function renderGrid(forceRebuild){
   if(window.__busqueda) window.__busqueda.revisar(); // 🔎 sin texto ni foco, el modo búsqueda termina
-  if(state.cobroMode) { renderCobroGrid(); return; }
+  if(state.cobroMode) { if(typeof _verMasOcultar === 'function') _verMasOcultar(); renderCobroGrid(); return; }
   var q = String($q.value || '').trim();
   state.shown = filterByQuery(state.items, q);
   if(typeof window.__filtroV2 === 'function') state.shown = window.__filtroV2(state.shown, q); // filtros rápidos (v2)
 
-  updateSearchCounter(q, state.shown.length);
+  // ⚡ Tope de pantalla (VER_LOTE): con miles de boletas (2.215 en una empresa real) solo se dibuja el primer lote y
+  // «Ver más» agrega otro. Para ir a una boleta están el buscador y los filtros, que ven TODAS. Todo lo que crece con
+  // la lista (maquetación, memoria de casillas, firma de la lista, largo del desplazamiento) queda acotado.
+  var totalLista = state.shown.length;
+  var lote = (typeof VER_LOTE !== 'undefined') ? VER_LOTE : 0;
+  if(lote){
+    if(q !== state._verQ){ state._verQ = q; state._verN = 0; } // otra búsqueda: vuelve al primer lote
+    var tope = state._verN || lote;
+    if(totalLista > tope) state.shown = state.shown.slice(0, tope);
+    if(typeof _verMasPintar === 'function') _verMasPintar(totalLista, state.shown.length);
+  }
+
+  updateSearchCounter(q, totalLista);
 
   var key = q + '|' + state.shown.map(function(it){ return String(it && it.num || ''); }).join(',');
 
@@ -13204,7 +13257,8 @@ function exitEliminarMode() {
 const originalRenderGrid = renderGrid;
 renderGrid = function(forceRebuild) {
     if (state.eliminarMode) {
-        renderEliminarGrid(); 
+        _verMasOcultar();
+        renderEliminarGrid();
         return; 
     }
     // Si no está en modo eliminar, llama a la lógica original
