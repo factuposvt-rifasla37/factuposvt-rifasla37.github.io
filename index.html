@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
   <meta name="referrer" content="no-referrer" />
   <meta name="fpv-rpc" content="https://script.google.com/macros/s/AKfycbxLHK-Tq_85fpCtvNVzYzJbC-AuufznTXynMkY0G78PVHbzvVs_DxkuJAUf8j_2T4tU6g/exec" />
-  <meta name="fpv-version" content="cfaee58" />
+  <meta name="fpv-version" content="cd19def" />
   <script>
 /* Arranque de la página estática (Fase 3, GitHub Pages: un sitio <organización>.github.io por empresa).
  * tools/construir-web.js lo inserta en dos páginas, junto con <meta name="fpv-rpc"> (la URL /exec del proyecto
@@ -4343,8 +4343,12 @@ html[data-ui="v2"] .brand .title h1, html[data-ui="v2"] .companyline {
 
   function nSel(){ return (S() && S().selected) ? state.selected.size : 0; }
   function pendientes(){ try{ return (PersistentQueue && PersistentQueue.queue) ? PersistentQueue.queue.length : 0; }catch(_e){ return 0; } }
-  function rechazadas(){ try{ return JSON.parse(localStorage.getItem('RIFAS_RECHAZADAS') || '[]') || []; }catch(_e){ return []; } }
-  var vistasRech = 0; try{ vistasRech = Number(localStorage.getItem('RIFAS_RECH_VISTAS') || 0); }catch(_e){}
+  // Solo las del vendedor que tiene la sesión abierta: llevan los datos de sus clientes.
+  function rechazadas(){
+    try{ return PersistentQueue.rechazadas().filter(function(r){ return PersistentQueue._esMia({ payload: r.datos }); }); }
+    catch(_e){ return []; }
+  }
+  function sinLeer(){ try{ return PersistentQueue.sinLeer || 0; }catch(_e){ return 0; } }
 
   // Actualiza barra de venta e insignias (barato: se llama tras renderCart y cambios de la cola).
   function actualizar(){
@@ -4364,7 +4368,7 @@ html[data-ui="v2"] .brand .title h1, html[data-ui="v2"] .companyline {
     if(bv){ bv.textContent = String(n); bv.hidden = !n; }
     var bm = document.querySelector('.v2-nav [data-v2="mas"] .badge-n');
     if(bm){
-      var p = pendientes(), r = rechazadas().length, nuevas = Math.max(0, r - vistasRech);
+      var p = pendientes(), nuevas = sinLeer();
       bm.textContent = String(p || nuevas); bm.hidden = !(p || nuevas); bm.classList.toggle('alerta', !p && nuevas > 0);
     }
     d.classList.toggle('en-cobro', !!(S() && S().cobroMode));
@@ -4453,28 +4457,34 @@ html[data-ui="v2"] .brand .title h1, html[data-ui="v2"] .companyline {
   var ETQ = { api_addAbono: 'Abono', api_reservarBoletas: 'Venta', api_updateParticipante: 'Editar participante' };
   function abrirOperaciones(){
     var q = []; try{ q = (PersistentQueue && PersistentQueue.queue) ? PersistentQueue.queue.slice() : []; }catch(_e){}
-    var rech = rechazadas();
-    vistasRech = rech.length; try{ localStorage.setItem('RIFAS_RECH_VISTAS', String(vistasRech)); }catch(_e){}
+    var rech = rechazadas().slice(0, 15);
+    try{ PersistentQueue.leidas(rech.map(function(r){ return r.id; })); }catch(_e){}
     var esc = function(s){ return (typeof escapeHtml === 'function') ? escapeHtml(s) : String(s); };
     var nums = function(p){ var n = p && (p.num || p.nums); return Array.isArray(n) ? n.join(', ') : (n || ''); };
+    var datos = function(api, p){ // lo que escribió el vendedor (el valor del abono ya va en el título)
+      var d = (typeof datosDeOperacion === 'function' && p) ? datosDeOperacion(api, Object.assign({}, p, { valor: '' })) : [];
+      return d.length ? '<br><small>' + d.map(esc).join('<br>') + '</small>' : '';
+    };
     var html = ['<div class="mhdr"><h3>Operaciones</h3></div><div class="mcontent"><div class="v2-ops">'];
     html.push('<h4>Pendientes de confirmación</h4>');
     if(!q.length) html.push('<div class="vacio">✅ No hay operaciones pendientes</div>');
     q.forEach(function(t){
-      var auth = String(t.blocked || '') === 'auth';
+      var auth = String(t.blocked || '') === 'auth', mia = PersistentQueue._esMia(t);
       html.push('<div class="op ' + (auth ? 'auth' : 'pend') + '"><span class="est">' + (auth ? 'INICIA SESIÓN' : (t.attempts ? 'REINTENTANDO (' + t.attempts + ')' : 'ENVIANDO')) + '</span>' +
-        '<b>' + esc(ETQ[t.api] || t.api) + '</b> · Boleta ' + esc(nums(t.payload)) + (t.payload && t.payload.valor ? ' · $ ' + esc(t.payload.valor) : '') + '</div>');
+        '<b>' + esc(ETQ[t.api] || t.api) + '</b> · Boleta ' + esc(nums(t.payload)) + (t.payload && t.payload.valor ? ' · $ ' + esc(t.payload.valor) : '') +
+        (t.error ? '<br><small>⚠️ ' + esc(t.error) + '</small>' : '') +
+        (mia ? datos(t.api, t.payload) : '<br><small>De otro vendedor (' + esc(String(t.payload.cedula || '').replace(/^'/, '')) + ')' + (auth ? ': debe iniciar sesión en este celular' : '') + '</small>') + '</div>');
     });
     html.push('<h4>Rechazadas por el servidor</h4>');
     if(!rech.length) html.push('<div class="vacio">Ninguna</div>');
-    rech.slice(0, 15).forEach(function(r){
-      html.push('<div class="op rech"><span class="est">NO REGISTRADA</span><b>' + esc(ETQ[r.api] || r.api) + '</b> · Boleta ' + esc(Array.isArray(r.num) ? r.num.join(', ') : r.num) +
-        (r.valor ? ' · $ ' + esc(r.valor) : '') + '<br><small>' + esc(r.error) + '</small></div>');
+    rech.forEach(function(r){
+      html.push('<div class="op rech"><span class="est">' + (conNovedad(r.api, r.code) ? 'CON NOVEDAD' : 'NO REGISTRADA') + '</span><b>' + esc(ETQ[r.api] || r.api) + '</b> · Boleta ' + esc(Array.isArray(r.num) ? r.num.join(', ') : r.num) +
+        (r.valor ? ' · $ ' + esc(r.valor) : '') + '<br><small>⚠️ ' + esc(r.error) + '</small>' + datos(r.api, r.datos) + '</div>');
     });
     html.push('</div></div><div class="mfooter">' + (q.length ? '<button class="btn primary" id="v2_reintentar" type="button">Reintentar ahora</button>' : '') +
       '<button class="btn cancel" id="v2_cerrar_ops" type="button">Cerrar</button></div>');
     openModal(html.join(''));
-    var rr = $('v2_reintentar'); if(rr) rr.addEventListener('click', function(){ try{ PersistentQueue.queue.forEach(function(t){ t.nextTry = 0; }); PersistentQueue.process(); }catch(_e){} if(typeof closeModal === 'function') closeModal(); });
+    var rr = $('v2_reintentar'); if(rr) rr.addEventListener('click', function(){ try{ PersistentQueue.reintentar(); }catch(_e){} if(typeof closeModal === 'function') closeModal(); });
     var cc = $('v2_cerrar_ops'); if(cc) cc.addEventListener('click', function(){ if(typeof closeModal === 'function') closeModal(); });
     actualizar();
   }
@@ -4493,6 +4503,8 @@ html[data-ui="v2"] .brand .title h1, html[data-ui="v2"] .companyline {
         var up = PersistentQueue.updateUI;
         PersistentQueue.updateUI = function(){ var r = up.apply(this, arguments); try{ actualizar(); }catch(_e){} return r; };
         PersistentQueue.__v2 = true;
+        // Tocar el indicador de guardado abre el detalle (qué falta y por qué).
+        var sb = $('syncBubble'); if(sb) sb.addEventListener('click', function(){ if(pendientes()) abrirOperaciones(); });
       }
     }catch(_e){}
     // Boletas digitales: botón "Compartir" nativo del celular (WhatsApp, Telegram, SMS…) con el mismo mensaje.
@@ -7428,20 +7440,6 @@ html[data-ui="v2"][data-lite="1"][data-theme="titanio"] .fx-cielo { background: 
       );
     }
 
-    // Aviso importante: en la interfaz nueva es una ventana propia (no bloquea el navegador);
-    // en la interfaz clásica se mantiene el alert() de siempre.
-    function avisoBloqueante(titulo, texto){
-      try{
-        if(document.documentElement.getAttribute('data-ui') === 'v2' && typeof openModal === 'function'){
-          openModal('<div class="mhdr"><h3>' + escapeHtml(titulo) + '</h3></div><div class="mcontent"><div class="sub" style="white-space:pre-line">' +
-            escapeHtml(texto) + '</div></div><div class="mfooter"><button class="btn primary" id="aviso_ok" type="button">Entendido</button></div>');
-          var b = document.getElementById('aviso_ok'); if(b) b.addEventListener('click', closeModal);
-          return;
-        }
-        alert(texto);
-      }catch(_e){}
-    }
-
     // Cifras de la rifa (3 o 4) definidas en Notificaciones!B5; llegan en la página y en cada lista.
     function cifrasRifa(){ return (state && state.cifras === 3) ? 3 : 4; }
 
@@ -7463,10 +7461,14 @@ html[data-ui="v2"][data-lite="1"][data-theme="titanio"] .fx-cielo { background: 
     // abono, avisa al servidor para que borre su fila de "Operaciones" (ya no habrá reintento).
     // Se guarda en el celular ANTES de avisar: un opId ya aplicado nunca se vuelve a enviar (otra
     // pestaña, cola). Los avisos pendientes sobreviven a recargas y se reenvían solos.
+    // Se avisa entre 5 y 10 minutos después y de todas a la vez: mientras tanto esa fila reconoce un envío que la red
+    // entregue tarde, y no se gasta una ejecución (ni el turno del libro) por cada operación.
     var OpAcks = {
       KEY: 'rv_op_acks_v1',
       DIAS: 31,
+      ESPERA: 600000,
       _busy: false,
+      _timer: 0,
       _load: function(){ try{ var o = JSON.parse(localStorage.getItem(this.KEY) || '{}'); return (o && typeof o === 'object') ? o : {}; }catch(_e){ return {}; } },
       _save: function(o){ try{ localStorage.setItem(this.KEY, JSON.stringify(o)); }catch(_e){} },
       // aplicada=true: el servidor confirmó que quedó registrada.
@@ -7477,7 +7479,11 @@ html[data-ui="v2"][data-lite="1"][data-theme="titanio"] .fx-cielo { background: 
         var prev = o[opId];
         o[opId] = { t: prev ? prev.t : Date.now(), a: (aplicada || (prev && prev.a)) ? 1 : 0, e: prev ? prev.e : 0 };
         this._save(o);
-        var self = this; setTimeout(function(){ self.enviar(); }, 300);
+        this._programar();
+      },
+      _programar: function(){
+        var self = this;
+        if(!self._timer) self._timer = setTimeout(function(){ self._timer = 0; self.enviar(); }, self.ESPERA);
       },
       yaAplicada: function(opId){ var e = this._load()[opId]; return !!(e && e.a); },
       // Resultado definitivo recibido por gs(): se registra para confirmarlo.
@@ -7494,18 +7500,19 @@ html[data-ui="v2"][data-lite="1"][data-theme="titanio"] .fx-cielo { background: 
       },
       enviar: function(){
         if(this._busy || !(state && state.token)) return;
-        var o = this._load();
-        var ids = Object.keys(o).filter(function(k){ return o[k] && !o[k].e; }).slice(0, 50);
+        var o = this._load(), min = this.ESPERA / 2;
+        var faltan = Object.keys(o).filter(function(k){ return o[k] && !o[k].e; });
+        var ids = faltan.filter(function(k){ return Math.abs(Date.now() - o[k].t) >= min; }).slice(0, 50);
+        if(faltan.length > ids.length) this._programar();
         if(!ids.length) return;
         var self = this; self._busy = true;
         gs('api_confirmarOperaciones', { cedula: (state.vendor && state.vendor.cedula) || '', token: state.token, opIds: ids }, { timeoutMs: 20000, retries: 0 })
           .then(function(res){
             if(!(res && res.ok && res.confirmadas)) return;
-            var o2 = self._load(), mas = false;
+            var o2 = self._load();
             res.confirmadas.forEach(function(k){ if(o2[k]) o2[k].e = 1; });
-            Object.keys(o2).forEach(function(k){ if(o2[k] && !o2[k].e) mas = true; });
             self._save(o2);
-            if(mas && res.confirmadas.length) setTimeout(function(){ self.enviar(); }, 1000);
+            if(ids.length === 50 && res.confirmadas.length) setTimeout(function(){ self.enviar(); }, 1000);
           })
           .catch(function(){})
           .then(function(){ self._busy = false; });
@@ -7525,27 +7532,71 @@ html[data-ui="v2"][data-lite="1"][data-theme="titanio"] .fx-cielo { background: 
       return true; // timeout / sin conexión / google.script.run caído
     }
 
+    // Lo que escribió el vendedor en una operación, en palabras (avisos y "Operaciones").
+    function datosDeOperacion(api, p){
+      p = p || {};
+      var d = api === 'api_reservarBoletas' ? p.participante : (api === 'api_updateParticipante' ? p : null), out = [];
+      if(d){
+        if(hayDato(d.nombre)) out.push('Participante: ' + d.nombre);
+        if(hayDato(d.tel)) out.push('Teléfono: ' + d.tel);
+        if(hayDato(d.dir)) out.push('Dirección: ' + d.dir);
+      }
+      if(p.valor) out.push('Valor: $ ' + formatMilesDotsFromDigits(String(p.valor)));
+      var ab = p.abonosMap || {}, con = Object.keys(ab).filter(function(n){ return parseMoneyToInt(ab[n]) > 0; });
+      if(con.length) out.push('Abonos: ' + con.sort().map(function(n){ return n + ' → $ ' + formatMilesDotsFromDigits(String(ab[n])); }).join(', '));
+      return out;
+    }
+    // Venta que el servidor cerró con algo de ella en el libro, o sin saberlo: el motivo dice qué quedó. Nunca se presenta como «no registrada».
+    function conNovedad(api, code){ return api === 'api_reservarBoletas' && /^(RECUPERACION_RECHAZADA|REVISION_ADMIN)$/.test(String(code || '')); }
+    function textoRechazo(api, p, res){
+      p = p || {};
+      var lista = (Array.isArray(p.nums) ? p.nums : [p.num]).map(function(n){ return formatPairInline(n); }), nums = lista.join(', ');
+      var muchas = lista.length > 5; // venta larga: primero el motivo, después la lista
+      var que = api === 'api_addAbono' ? 'El abono de la boleta ' + nums + ' NO se registró.'
+        : api === 'api_reservarBoletas' ? 'La venta de ' + (muchas ? lista.length + ' boletas' : 'la boleta ' + nums) + ' no se completó.'
+        : 'Los datos del participante de la boleta ' + nums + ' NO se guardaron.';
+      return (res && conNovedad(api, res.code) ? '' : que + '\n\n') + String((res && res.error) || 'Rechazado por el servidor.') +
+        ((res && res.saldo != null) ? '\nSaldo actual: $ ' + (formatMilesDotsFromDigits(String(res.saldo)) || '0') : '') +
+        '\n\nLo que escribiste:\n' + (muchas ? ['Boletas: ' + nums] : []).concat(datosDeOperacion(api, p)).join('\n');
+    }
+    // Rechazos que el vendedor de esta sesión no ha visto: una sola ventana, una sola vez. Si hay otra abierta (p. ej. escribiendo una
+    // venta) o se está guardando algo, sale después: nunca se borra lo que está escribiendo. Quedan en Más → Operaciones.
+    // Cuentan como vistos al cerrarla: si otra ventana la tapa, o la app se cierra antes, vuelve a salir.
+    var _hayAvisos = false, _avisoVisto = null, _refrescoCola = 0;
+    function mostrarAvisosCola(){
+      try{
+        var l = state.token ? PersistentQueue.porLeer() : [], r = l[0];
+        _hayAvisos = !!r;
+        if(!r || $ov.classList.contains('show') || $loading.classList.contains('show')) return;
+        var titulo = conNovedad(r.api, r.code) ? 'Novedad en la venta' : r.api === 'api_reservarBoletas' ? 'Venta no registrada' : 'Operación no registrada';
+        openModal('<div class="mhdr"><h3>' + (l.length > 1 ? l.length + ' operaciones con novedad' : titulo) + '</h3></div><div class="mcontent"><div class="sub" style="white-space:pre-line">' +
+          l.map(function(x){ return escapeHtml(textoRechazo(x.api, x.datos, x)); }).join('<hr>') +
+          '</div></div><div class="mfooter"><button class="btn dark small" id="x_rech_ok" type="button">Entendido</button></div>');
+        el('x_rech_ok').addEventListener('click', closeModal);
+        _avisoVisto = l.map(function(x){ return x.id; });
+      }catch(_eM){}
+    }
+
     // Respuesta visible de la cola cuando el servidor confirma o rechaza una operación en segundo plano.
     window.__onQueueResult = function(task, res){
       try{
         var api = task && task.api;
-        var num = task && task.payload && task.payload.num;
-        if(res && res.ok){
+        var num = task && task.payload && task.payload.num, ok = !!(res && res.ok);
+        // 🔒 La de otro vendedor, o con la sesión cerrada, no se muestra: lleva los datos de sus clientes.
+        if(!state.token || !PersistentQueue._esMia(task)) return;
+        if(ok){
           if(api === 'api_addAbono') toast('Abono confirmado ✅ Boleta #' + (typeof formatPairInline === 'function' ? formatPairInline(num) : num), false);
           else if(api === 'api_reservarBoletas') toast('Venta confirmada ✅', false);
           try{ if(window.celebrar) celebrar(); }catch(_eC){}
-        } else {
-          var extra = (res && res.saldo != null) ? ('\nSaldo actual: $ ' + formatMilesDotsFromDigits(String(res.saldo))) : '';
-          var what = api === 'api_addAbono' ? ('El abono de la boleta #' + num) : 'La operación';
-          var txt = what + ' NO se registró.\n' + String((res && res.error) || 'Rechazado por el servidor.') + extra;
-          toast(txt.replace(/\n/g, ' '), true);
-          try{ openModal('<h3>Operación no registrada</h3><div class="sub" style="white-space:pre-line">' + escapeHtml(txt) +
-            '</div><div class="actions"><button class="btn dark small" id="x_rech_ok">Entendido</button></div>');
-            el('x_rech_ok').addEventListener('click', closeModal); }catch(_eM){}
-        }
-        // Sincroniza la grilla con el servidor (revierte cualquier vista anticipada)
+        } else mostrarAvisosCola();
+        // Sincroniza la grilla con el servidor (revierte cualquier vista anticipada). Si siguen más operaciones, una sola vez al final.
         if(state && state.view === 'vendor' && typeof loadVendorRifas === 'function'){
-          setTimeout(function(){ try{ ListaSync.reset(); }catch(_eL){} Promise.resolve(loadVendorRifas(false, true)).catch(function(){}); }, 80);
+          if(_refrescoCola) clearTimeout(_refrescoCola);
+          _refrescoCola = setTimeout(function(){
+            _refrescoCola = 0;
+            try{ ListaSync.reset(); }catch(_eL){}
+            Promise.resolve(loadVendorRifas(false, true)).catch(function(){});
+          }, PersistentQueue._siguiente() ? 8000 : 80);
         }
       }catch(_e){}
     };
@@ -7674,17 +7725,31 @@ const APP_BUILD = '2026-11-13.sec1';
 const APP_BUILD_KEY = 'RIFAS_APP_BUILD';
 
 /* =========================================================
-   ✅ MOTOR DE SINCRONIZACIÓN PERSISTENTE (CON REINTENTOS)
-   - Guarda en LocalStorage (No se pierde si cierras)
-   - Reintenta automáticamente (Backoff exponencial)
-   - Sincroniza en orden (FIFO)
+   ✅ MOTOR DE SINCRONIZACIÓN PERSISTENTE (CERO PÉRDIDA)
+   - Cada operación se guarda en el celular (localStorage) ANTES de enviarla y sale de ahí solo cuando el servidor la
+     confirma o la rechaza. Cada una en su propia clave: con todas en una lista, dos pestañas abiertas se borraban lo que
+     la otra acababa de guardar (el navegador tarda unos milisegundos en mostrarle a una lo que escribe la otra).
+   - Las de una misma boleta van en orden. Una que espera (sesión, precio sin configurar) no frena a las demás.
+   - Resultado desconocido: se reintenta con el MISMO opId y el servidor no la repite.
+   - Una rechazada queda en "Operaciones" con todos sus datos: nunca se pierde lo que escribió el vendedor.
    ========================================================= */
 const PersistentQueue = {
-  queue: [],
+  queue: [],            // pendientes, en orden: copia en memoria de lo guardado
   isProcessing: false,
-  STORAGE_KEY: ('RIFAS_SYNC_QUEUE_' + APP_BUILD),
-  lastToken: '',
+  OP_KEY: 'RIFAS_OP_',     // + id: una operación pendiente
+  RECH_KEY: 'RIFAS_NOREG_', // + id: una rechazada, con todos sus datos
+  STORAGE_KEY: ('RIFAS_SYNC_QUEUE_' + APP_BUILD), // lista de la versión anterior: ver _recogerListas y _espejo
+  ENVIO_MAX_MS: 150000, // más que todos los intentos de un envío; pasado ese tiempo se da por perdido y se repite
   watchdog: null,
+  _enDisco: {},         // ids que ya quedaron guardados en el celular
+  _sucias: {},          // guardadas, pero su último cambio no cupo: vale lo de memoria
+  _rechMem: [],         // rechazadas que no cupieron
+  _leidos: {},          // rechazadas que el vendedor ya leyó en esta página
+  _otra: 0,
+  _vez: 0,
+  _fallos: 0,           // fallos seguidos de red o servidor (de cualquier operación)
+  _pausa: 0,            // hasta cuándo esperar después de un fallo de red o servidor
+  _timer: 0,
 
   // UI Elements
   $bubble: null,
@@ -7696,23 +7761,24 @@ const PersistentQueue = {
     this.$count  = document.getElementById('syncCount');
     this.$label  = (this.$bubble) ? this.$bubble.querySelector('.sync-label') : null;
 
-    this.lastToken = String((state && state.token) ? state.token : '');
-
     // 0) Migración de storage por versión (evita cola vieja pegada)
     this.migrateStorage();
 
 
-    // 1) Cargar cola persistida
+    // 1) Cargar cola persistida. Página recién abierta: lo que quedó a medio enviar o esperando sesión se intenta de nuevo.
     this.load();
+    if(this.queue.length) this._todas(function(){ return { vuelo: 0, blocked: '', nextTry: 0 }; });
 
     // 2) Eventos de conectividad / cambios de storage (multi-pestaña)
-    window.addEventListener('online',  this.process.bind(this));
+    window.addEventListener('online',  () => { this._pausa = 0; this.process(); });
     window.addEventListener('offline', this.updateUI.bind(this));
     window.addEventListener('storage', (ev) => {
-      if(ev && ev.key === this.STORAGE_KEY){
-        this.load();
-        this.process();
-      }
+      var k = String((ev && ev.key) || ''); // vacía: se borraron los datos del navegador
+      if(k === this.STORAGE_KEY ? !this._recogerListas() : (k && k.indexOf(this.OP_KEY) !== 0)) return;
+      this.load();
+      // La envía la pestaña donde se registró; esta, solo si aquella no lo hizo.
+      clearTimeout(this._otra);
+      this._otra = setTimeout(() => { this.process(); }, 3000);
     });
 
     
@@ -7751,128 +7817,234 @@ const PersistentQueue = {
     if(self.watchdog) clearInterval(self.watchdog);
     self.watchdog = setInterval(function(){
       try{
-        // Si hay cola pero no se está procesando y hay internet -> procesar
-        if(self.queue.length > 0 && !self.isProcessing && navigator.onLine){
-          self.process();
-        }
         // Si se está procesando demasiado tiempo, liberamos (seguro)
-        if(self.isProcessing && self._processingSince && (Date.now() - self._processingSince) > 45000){
+        if(self.isProcessing && self._processingSince && (Date.now() - self._processingSince) > self.ENVIO_MAX_MS){
+          self._vez++; // si aquel envío vuelve, ya no manda sobre la cola
           self.isProcessing = false;
           self._processingSince = 0;
           self.updateUI();
-          // reintentar
-          if(self.queue.length > 0) self.process();
         }
+        // Si hay cola pero no se está procesando y hay internet -> procesar
+        if(self.queue.length > 0 && !self.isProcessing && navigator.onLine) self.process();
       }catch(_e){}
     }, 5000);
   },
 
-  // 🛡️ CERO PÉRDIDA: al cambiar la versión de la app, las tareas pendientes de la versión
-  // anterior se TRASLADAN a la cola actual (antes se borraban en silencio).
-  // Solo se elimina la clave vieja después de copiar su contenido con éxito.
-  migrateStorage: function(){
-    try{
-      var prev = localStorage.getItem(APP_BUILD_KEY) || '';
-      if(prev !== String(APP_BUILD)){
-        var oldKeys = ['RIFAS_SYNC_QUEUE'];
-        if(prev) oldKeys.push('RIFAS_SYNC_QUEUE_' + prev);
-        // Cualquier otra cola de versiones anteriores que haya quedado en el dispositivo
-        try{
-          for(var k = 0; k < localStorage.length; k++){
-            var key = localStorage.key(k);
-            if(key && key.indexOf('RIFAS_SYNC_QUEUE_') === 0 && key !== this.STORAGE_KEY && oldKeys.indexOf(key) < 0) oldKeys.push(key);
-          }
-        }catch(_e){}
-
-        var current = [];
-        try{ current = JSON.parse(localStorage.getItem(this.STORAGE_KEY) || '[]') || []; }catch(_e){ current = []; }
-        if(!Array.isArray(current)) current = [];
-        var seenIds = {};
-        current.forEach(function(t){ if(t && t.id) seenIds[t.id] = 1; });
-
-        var moved = [];
-        oldKeys.forEach(function(key){
-          var arr = null;
-          try{ arr = JSON.parse(localStorage.getItem(key) || 'null'); }catch(_e){ arr = null; }
-          if(!Array.isArray(arr)) return;
-          arr.forEach(function(t){
-            if(!t || !t.api || (t.id && seenIds[t.id])) return;
-            if(t.id) seenIds[t.id] = 1;
-            t.blocked = ''; t.nextTry = 0; // se reintentan con el token vigente
-            moved.push(t);
-          });
-        });
-
-        var merged = moved.concat(current); // las más antiguas primero (FIFO)
-        localStorage.setItem(this.STORAGE_KEY, JSON.stringify(merged));
-        // Verificación antes de borrar: solo si la escritura quedó persistida
-        var check = [];
-        try{ check = JSON.parse(localStorage.getItem(this.STORAGE_KEY) || '[]') || []; }catch(_e){ check = []; }
-        if(Array.isArray(check) && check.length === merged.length){
-          oldKeys.forEach(function(key){ try{ localStorage.removeItem(key); }catch(_e){} });
-        }
-        localStorage.setItem(APP_BUILD_KEY, String(APP_BUILD));
+  _claves: function(pre){
+    var out = [];
+    try{ for(var i = 0; i < localStorage.length; i++){ var k = localStorage.key(i); if(k && k.indexOf(pre) === 0) out.push(k); } }catch(_e){}
+    return out;
+  },
+  _json: function(k){ try{ return JSON.parse(localStorage.getItem(k) || 'null'); }catch(_e){ return null; } },
+  // Si el celular está lleno se sacrifica lo que se puede volver a pedir y, después, los rechazos más viejos (primero los
+  // que el vendedor ya leyó). Nunca una operación pendiente.
+  _escribir: function(k, v){
+    var self = this;
+    for(;;){
+      try{ localStorage.setItem(k, v); return true; }catch(e){
+        var rech = this._claves(this.RECH_KEY).sort();
+        var sobra = this._claves('RIFAS_HERM_V1')[0] || rech.filter(function(c){ return (self._json(c) || {}).leido !== 0; })[0] || rech[0];
+        if(!sobra || sobra === k){ console.error('Error guardando cola', e); return false; }
+        try{ localStorage.removeItem(sobra); }catch(_e){ return false; }
       }
-    }catch(_e){}
+    }
+  },
+  _poner: function(t){
+    var ok = this._escribir(this.OP_KEY + t.id, JSON.stringify(t));
+    if(ok){ this._enDisco[t.id] = 1; delete this._sucias[t.id]; }
+    else if(this._enDisco[t.id]) this._sucias[t.id] = t;
+    return ok;
   },
 
+  // Al abrir: las pendientes de la versión anterior pasan a claves propias. No se borra nada sin haberlo copiado.
+  migrateStorage: function(){
+    this._recogerListas();
+    // Si se volvió un tiempo a la versión anterior y ella ya recibió el rechazo de una de aquí, queda rechazada: no se envía otra vez.
+    this._rechazadasAntes().forEach((r) => { var t = r && r.id && this._json(this.OP_KEY + r.id); if(t) this._rechazar(t, r); });
+    this.queue = this._leer();
+    this._espejo();
+    try{ localStorage.setItem(APP_BUILD_KEY, String(APP_BUILD)); }catch(_e){}
+  },
+  // Listas de la versión anterior (al actualizar, o de una pestaña que siga abierta con ella). Devuelve si había algo nuevo.
+  _recogerListas: function(){
+    var self = this, nuevas = false, orden = Date.now() * 1000;
+    this._claves('RIFAS_SYNC_QUEUE').sort(function(a, b){ return (a === self.STORAGE_KEY) - (b === self.STORAGE_KEY); }).forEach(function(k){
+      var lista = self._json(k), todas = Array.isArray(lista);
+      if(todas) lista.forEach(function(t){
+        if(!t || !t.api || t.copia) return;
+        t.id = String(t.id || (Date.now() + '_' + String(Math.random()).slice(2)));
+        if(self._enDisco[t.id] || self._json(self.OP_KEY + t.id)) return;
+        t.blocked = ''; t.nextTry = 0; t.vuelo = 0; t.orden = orden++; // se reintentan con el token vigente
+        nuevas = true;
+        if(!self._poner(t)){ todas = false; self.queue.push(t); }
+      });
+      if(todas && k !== self.STORAGE_KEY){ try{ localStorage.removeItem(k); }catch(_e){} }
+    });
+    return nuevas;
+  },
+  // Copia con el formato de la versión anterior, por si hay que volver a ella: las enviaría con su mismo opId. Esta versión no
+  // la usa (copia: 1), salvo lo que no cupo en su propia clave.
+  _espejo: function(){
+    var disco = this._enDisco, txt = JSON.stringify(this.queue.map(function(t){
+      var c = { id: t.id, api: t.api, payload: t.payload, attempts: 0, nextTry: 0, blocked: '' };
+      if(disco[t.id]) c.copia = 1;
+      return c;
+    }));
+    try{ if(txt !== (localStorage.getItem(this.STORAGE_KEY) || '[]')) localStorage.setItem(this.STORAGE_KEY, txt); }catch(_e){}
+  },
+
+  // Lo guardado manda: otra pestaña pudo agregar, enviar o terminar. Lo que no se ha podido guardar sigue en memoria y se
+  // vuelve a intentar.
+  _leer: function(){
+    var self = this, hay = {};
+    try{
+      if(!localStorage.getItem(APP_BUILD_KEY)){ this._enDisco = {}; localStorage.setItem(APP_BUILD_KEY, String(APP_BUILD)); } // borraron los datos del navegador
+    }catch(_e){}
+    var q = this._claves(this.OP_KEY).map(function(k){ return self._json(k); }).filter(function(t){ return t && t.id; })
+      .map(function(t){ hay[t.id] = self._enDisco[t.id] = 1; return self._sucias[t.id] || t; });
+    this.queue.forEach(function(t){
+      if(!t || hay[t.id] || self._enDisco[t.id]) return; // si estuvo guardada y ya no, otra pestaña la terminó
+      self._poner(t); q.push(t);
+    });
+    return q.sort(function(a, b){ return (a.orden || 0) - (b.orden || 0); });
+  },
 
   load: function() {
-    try {
-      var raw = localStorage.getItem(this.STORAGE_KEY);
-      if(raw){
-        var q = JSON.parse(raw);
-        this.queue = Array.isArray(q) ? q : [];
-      } else {
-        this.queue = [];
-      }
-    } catch(e) {
-      console.error("Error cargando cola", e);
-      this.queue = [];
-    }
+    this.queue = this._leer();
+    this._espejo();
     this.updateUI();
   },
 
-  save: function() {
-    try {
-      localStorage.setItem(this.STORAGE_KEY, JSON.stringify(this.queue));
-    } catch(e) {
-      console.error("Error guardando cola", e);
-    }
-    this.updateUI();
+  // Cambia datos de una operación, sobre lo que hay guardado en este momento. Si otra pestaña ya la terminó, no la revive.
+  _fijar: function(t, datos){
+    var g = this._sucias[t.id] || this._json(this.OP_KEY + t.id);
+    Object.assign(t, datos);
+    if(g || !this._enDisco[t.id]) this._poner(Object.assign(g || t, datos));
+  },
+  _anotar: function(t, datos){ this._fijar(t, datos); this.load(); },
+  // fn(operación) → datos por cambiar, o nada.
+  _todas: function(fn){
+    var self = this;
+    this._leer().forEach(function(t){ var d = fn(t); if(d) self._fijar(t, d); });
+    this.load();
+  },
+  _quitar: function(t){
+    try{ localStorage.removeItem(this.OP_KEY + t.id); }catch(_e){}
+    this._enDisco[t.id] = 1; delete this._sucias[t.id];
+    this.queue = this.queue.filter(function(x){ return x.id !== t.id; });
+    this.load();
   },
 
-  // Llamar cuando cambie el token (login / refresh)
+  // Llamar cuando cambie el token (login / refresh), con state.vendor ya puesto.
   setToken: function(newToken){
-    var t = String(newToken || '');
-    if(t && t !== this.lastToken){
-      this.lastToken = t;
-      // Desbloquear tareas que estaban esperando login
-      for(var i=0;i<this.queue.length;i++){
-        if(this.queue[i] && this.queue[i].blocked === 'auth'){
-          this.queue[i].blocked = '';
-          this.queue[i].nextTry = 0;
-        }
-      }
-      this.save();
-      this.process();
-    }
+    var tok = String(newToken || ''), self = this;
+    if(!tok || !this.queue.length) return;
+    this._todas(function(t){
+      var d = self._esMia(t) ? { payload: Object.assign({}, t.payload, { token: tok }) } : {}; // el más reciente, por si cierra sesión antes de enviarla
+      if(t.blocked === 'auth'){ d.blocked = ''; d.nextTry = 0; } // estaba esperando el inicio de sesión
+      return d;
+    });
+    this._pausa = 0;
+    this.process();
   },
 
-  add: function(apiName, payload) {
-    payload = payload || {};
+  // ¿La operación es del vendedor que tiene la sesión abierta?
+  _esMia: function(task){
+    var ced = function(v){ return String(v == null ? '' : v).replace(/^'/, '').trim(); };
+    var suya = ced(task && task.payload && task.payload.cedula), actual = ced(state && state.vendor && state.vendor.cedula);
+    return !suya || !actual || suya === actual;
+  },
+  // Token para enviarla: el de la sesión abierta. La de otro vendedor (o tras cerrar sesión) usa el que ella misma guardó.
+  _token: function(task){
+    if(state && state.token && this._esMia(task)) return state.token;
+    return (task && task.payload && task.payload.token) || '';
+  },
+
+  _boletas: function(task){
+    var p = (task && task.payload) || {};
+    return (Array.isArray(p.nums) ? p.nums : [p.num]).map(function(n){ return String(parseInt(n, 10)); });
+  },
+  hayDeBoleta: function(num){
+    var n = String(parseInt(num, 10)), self = this;
+    return this.queue.some(function(t){ return self._boletas(t).indexOf(n) >= 0; });
+  },
+  // ¿No hay otra anterior de la misma boleta?
+  _esSuTurno: function(task){
+    var antes = {}, mias = this._boletas(task);
+    for(var i = 0; i < this.queue.length; i++){
+      if(this.queue[i].id === task.id) break;
+      this._boletas(this.queue[i]).forEach(function(n){ antes[n] = 1; });
+    }
+    return !mias.some(function(n){ return antes[n]; });
+  },
+  _volando: function(t, ahora){ return !!t.vuelo && ahora - t.vuelo < this.ENVIO_MAX_MS; },
+  // La siguiente que se puede enviar: en orden, empezando por las menos intentadas, y nunca antes que una anterior de la
+  // misma boleta.
+  _siguiente: function(){
+    var ocupadas = {}, ahora = Date.now(), mejor = null;
+    if(this._pausa > ahora) return null;
+    for(var i = 0; i < this.queue.length; i++){
+      var t = this.queue[i], nums = this._boletas(t);
+      var libre = !nums.some(function(n){ return ocupadas[n]; });
+      if(libre && !t.blocked && !(t.nextTry > ahora) && !this._volando(t, ahora) && (!mejor || (t.attempts || 0) < (mejor.attempts || 0))) mejor = t;
+      nums.forEach(function(n){ ocupadas[n] = 1; });
+    }
+    return mejor;
+  },
+  // Programa el próximo intento (uno solo).
+  _despertar: function(){
+    var self = this, ahora = Date.now(), prox = 0;
+    this.queue.forEach(function(t){
+      if(t.blocked) return;
+      var cuando = Math.max(t.nextTry || 0, self._pausa, self._volando(t, ahora) ? t.vuelo + self.ENVIO_MAX_MS : 0);
+      if(cuando > ahora && (!prox || cuando < prox)) prox = cuando;
+    });
+    if(!prox) return;
+    if(this._timer) clearTimeout(this._timer);
+    this._timer = setTimeout(function(){ self._timer = 0; self.process(); }, Math.min(prox - ahora, 60000));
+  },
+
+  _nueva: function(apiName, payload){
     // Guardamos la tarea SIN confiar en el token guardado (puede expirar).
     // En el envío, siempre inyectamos el token más reciente.
-    this.queue.push({
+    var ultima = this.queue[this.queue.length - 1];
+    return {
       id: String(Date.now()) + '_' + String(Math.random()).slice(2),
+      orden: Math.max(Date.now() * 1000, ((ultima && ultima.orden) || 0) + 1), // aunque cambien la hora del celular
       api: String(apiName || ''),
-      payload: payload,
+      payload: payload || {},
       attempts: 0,
       nextTry: 0,
       blocked: '' // 'auth' cuando la sesión venció
-    });
+    };
+  },
 
-    this.save();
+  _agregar: function(apiName, payload){
+    var t = this._nueva(apiName, payload);
+    this.queue.push(t);
+    this.load(); // la guarda
+    return t;
+  },
+  add: function(apiName, payload) {
+    this._agregar(apiName, payload);
+    this.process();
+  },
+
+  // Para una operación cuyo resultado espera el vendedor en pantalla. Primero se guarda y luego se envía, sin hacer fila: si
+  // la app se cierra o se corta la red, la cola la termina. extra: datos que solo van en este envío. Nunca lanza un error:
+  // devuelve { res } (confirmada o rechazada por el servidor) o { pendiente: true, sesion, code, error } (sigue guardada).
+  enviarYa: async function(apiName, payload, extra) {
+    var t = this._agregar(apiName, payload), r;
+    if(this._esSuTurno(t)) r = await this._enviar(t, extra);
+    else r = { pendiente: true, error: 'Hay otra operación de la misma boleta sin confirmar: esta se enviará después.' };
+    this.process();
+    return r;
+  },
+
+  // "Reintentar ahora"
+  reintentar: function(){
+    this._pausa = 0;
+    this._todas(function(){ return { nextTry: 0 }; });
     this.process();
   },
 
@@ -7895,7 +8067,10 @@ const PersistentQueue = {
     if(total > 0){
       this.$bubble.classList.add('show');
 
-      var t0 = this.queue[0] || {};
+      // La que se está enviando; si no hay, la primera que no espera un inicio de sesión.
+      var ahora = Date.now(), self = this;
+      var enviando = this.queue.filter(function(t){ return self._volando(t, ahora); })[0];
+      var t0 = enviando || this.queue.filter(function(t){ return !t.blocked; })[0] || this.queue[0];
       var blocked = String(t0.blocked || '');
 
       if(!navigator.onLine){
@@ -7907,7 +8082,7 @@ const PersistentQueue = {
       } else if((t0.attempts || 0) > 1){
         this.$bubble.classList.add('retrying');
         this._setLabel('REINTENTANDO');
-      } else if(this.isProcessing){
+      } else if(enviando){
         this.$bubble.classList.add('working');
         this._setLabel('GUARDANDO');
       } else {
@@ -7921,17 +8096,43 @@ const PersistentQueue = {
     }
   },
 
-  // Rechazos definitivos: se guardan (máx. 50) para que nunca se pierdan en silencio.
-  _registrarRechazo: function(task, res){
-    try{
-      var key = 'RIFAS_RECHAZADAS';
-      var arr = [];
-      try{ arr = JSON.parse(localStorage.getItem(key) || '[]') || []; }catch(_e){ arr = []; }
-      arr.unshift({ id: task.id, api: task.api, num: (task.payload && (task.payload.num || task.payload.nums)) || '',
-                    valor: (task.payload && task.payload.valor) || '', error: String((res && res.error) || ''),
-                    code: String((res && res.code) || ''), fecha: new Date().toISOString() });
-      localStorage.setItem(key, JSON.stringify(arr.slice(0, 50)));
-    }catch(_e){}
+  // Rechazo definitivo: se guarda con TODOS sus datos (menos el token) y después sale de la cola.
+  _rechazar: function(task, res){
+    var p = task.payload || {}, datos = Object.assign({}, p), k = this.RECH_KEY + task.id;
+    delete datos.token;
+    var r = { id: task.id, api: task.api, num: p.num || p.nums || '', valor: p.valor || '', error: String((res && res.error) || ''),
+              code: String((res && res.code) || ''), saldo: res && res.saldo, fecha: new Date().toISOString(), leido: 0, datos: datos }, txt = JSON.stringify(r);
+    if(!this._escribir(k, txt)){
+      try{ localStorage.removeItem(this.OP_KEY + task.id); }catch(_e){} // su propio espacio
+      if(!this._escribir(k, txt)) this._rechMem.push(r);
+    }
+    this._claves(this.RECH_KEY).sort().slice(0, -200).forEach(function(v){ try{ localStorage.removeItem(v); }catch(_e){} });
+    this._quitar(task);
+  },
+  _rechazadasAntes: function(){ var l = this._json('RIFAS_RECHAZADAS'); return Array.isArray(l) ? l : []; }, // las que anotó la versión anterior
+  // Las rechazadas (también las de la versión anterior), la última primero.
+  rechazadas: function(){
+    var self = this, hay = {}, l = this._claves(this.RECH_KEY).map(function(k){ return self._json(k); }).concat(this._rechMem, this._rechazadasAntes());
+    return l.filter(function(r){ return r && !hay[r.id] && (hay[r.id] = 1); }).sort(function(a, b){ return Date.parse(b.fecha) - Date.parse(a.fecha); });
+  },
+
+  // Las del vendedor de esta sesión que aún no ha leído, la primera primero. Deja la cuenta en sinLeer: la insignia se pinta en
+  // cada toque y no debe leer el almacenamiento.
+  sinLeer: 0,
+  porLeer: function(){
+    var self = this;
+    var l = this.rechazadas().filter(function(r){ return r.leido === 0 && !self._leidos[r.id] && self._esMia({ payload: r.datos }); }).reverse();
+    if(this.sinLeer !== l.length){ this.sinLeer = l.length; this.updateUI(); }
+    return l;
+  },
+  leidas: function(ids){
+    var self = this;
+    ids.forEach(function(id){
+      var k = self.RECH_KEY + id, r = self._json(k);
+      self._leidos[id] = 1; // si el celular no deja guardarlo, al menos no insiste en esta página
+      if(r){ r.leido = 1; try{ localStorage.setItem(k, JSON.stringify(r)); }catch(_e){} }
+    });
+    this.porLeer();
   },
 
   _isAuthError: function(msg){
@@ -7947,6 +8148,84 @@ const PersistentQueue = {
     );
   },
 
+  _espera: function(intentos){ return intentos > 10 ? 60 : intentos > 5 ? 30 : intentos > 2 ? 10 : 5; }, // segundos
+
+  // Envía UNA operación y anota su resultado: { res } si el servidor la confirmó o la rechazó (ya salió de la cola);
+  // { pendiente: true, … } si sigue en ella.
+  _enviar: async function(task, extra) {
+    var sendPayload = Object.assign({}, task.payload || {}, extra || {});
+    var token = this._token(task);
+    if(token) sendPayload.token = token;
+    this._anotar(task, { vuelo: Date.now() });
+
+    try {
+      // 🛡️ Ya aplicada (confirmada en este celular, p. ej. por otra pestaña o una respuesta tardía): nunca se reenvía.
+      if(sendPayload.opId && OpAcks.yaAplicada(sendPayload.opId)){
+        this._quitar(task);
+        return { res: { ok: true } };
+      }
+
+      // 🛡️ Resultado desconocido de un intento anterior: se CONSULTA el estado antes de repetir.
+      var res = null;
+      if((task.attempts || 0) > 0 && sendPayload.opId){
+        try{
+          var est = await gs('api_estadoOperacion', { cedula: sendPayload.cedula, token: sendPayload.token, opId: sendPayload.opId }, { timeoutMs: 15000, retries: 0 });
+          if(est && est.ok && est.resultado && (est.estado === 'APLICADA' || est.estado === 'FALLIDA')) res = est.resultado;
+        }catch(_eEst){}
+      }
+      // Una venta grande tarda más: un intento largo en vez de varios cortos.
+      if(!res) res = await gs(task.api, sendPayload, task.api === 'api_reservarBoletas'
+        ? { timeoutMs: 60000, retries: 1 } : { timeoutMs: 25000, retries: 2, backoffMs: 450 });
+
+      if(!res || !res.ok){
+        // ⛔ Rechazo de negocio definitivo (saldo, boleta ocupada, cancelada…): NO se reintenta,
+        // sale de la cola (no la bloquea) y queda registrado y visible para el vendedor.
+        // Un rechazo de SESIÓN (vencida, clave cambiada, clave de sesión nueva) no es definitivo: el
+        // servidor no escribió nada, así que la operación SIGUE en la cola esperando a que el vendedor
+        // inicie sesión (más abajo, "INICIA SESIÓN") y se envía sola con el mismo opId (cero pérdida).
+        // "Página restringida" no es de sesión: se sigue rechazando como antes.
+        if(res && res.retryable === false && !(res.code === 'AUTH' && this._isAuthError(res.error))){
+          this._rechazar(task, res);
+          this._fallos = 0; this._pausa = 0;
+          return { res: res };
+        }
+        var eSrv = new Error(res ? res.error : 'Error desconocido del servidor');
+        eSrv.res = res;
+        throw eSrv;
+      }
+
+      // ✅ ÉXITO CONFIRMADO por el servidor: eliminar
+      this._quitar(task);
+      this._fallos = 0; this._pausa = 0;
+      return { res: res };
+
+    } catch(err) {
+      var msg = (err && err.message) ? err.message : String(err || 'Error');
+      var code = String((err && err.res && err.res.code) || '');
+      // Lo que ve el vendedor: un fallo de Google va sin su texto técnico (queda en la consola).
+      var visible = !(err && err.res) ? '' : code === 'INTERNAL' ? 'Google no alcanzó a confirmar el guardado.' : msg;
+      console.warn("⚠️ Fallo sincronización:", msg);
+
+      // 🔒 Si es un error de sesión/token, no reintentamos hasta que el usuario vuelva a iniciar sesión.
+      // Las demás con ese mismo token fallarían igual: esperan también.
+      if(this._isAuthError(msg)){
+        var self = this;
+        this._anotar(task, { vuelo: 0, blocked: 'auth', nextTry: 0, error: '', code: '' });
+        this._todas(function(t){ if(!t.vuelo && !t.blocked && self._token(t) === token) return { blocked: 'auth', nextTry: 0 }; });
+        return { pendiente: true, sesion: true, error: msg };
+      }
+
+      // ❌ FALLO normal: reintento con espera creciente. CONFIG (al libro le falta el precio) y NO_EXISTE (le falta esa boleta) solo detienen esta;
+      // un fallo de red o del servidor alcanza a todas: se espera antes de probar con la siguiente.
+      var n = (task.attempts || 0) + 1, propia = /^(CONFIG|NO_EXISTE)$/.test(code);
+      if(propia){ this._fallos = 0; }
+      else { this._fallos++; this._pausa = Date.now() + this._espera(this._fallos) * 1000; }
+      this._anotar(task, { vuelo: 0, attempts: n, nextTry: Date.now() + (propia ? 60 * Math.min(n, 5) : this._espera(n)) * 1000,
+                           error: visible, code: code });
+      return { pendiente: true, code: code, error: visible };
+    }
+  },
+
   process: async function() {
     if(this.isProcessing) return;
     if(this.queue.length === 0) { this.updateUI(); return; }
@@ -7960,112 +8239,26 @@ const PersistentQueue = {
       return;
     }
 
-    var task = this.queue[0]; // FIFO
-    if(!task){ this.queue.shift(); this.save(); return; }
+    var task = this._siguiente();
+    if(!task){ this._despertar(); this.updateUI(); return; } // esperan sesión, su próximo intento o su turno
 
-    // Si está bloqueada por sesión, esperamos a que el token cambie
-    if(String(task.blocked || '') === 'auth'){
-      this.updateUI();
-      return;
-    }
-
-    var now = Date.now();
-    if(task.nextTry && task.nextTry > now){
-      var wait = task.nextTry - now;
-      setTimeout(this.process.bind(this), Math.min(wait, 60000));
-      this.updateUI();
-      return;
-    }
-
+    var vez = ++this._vez, r = null;
     this.isProcessing = true;
     this._processingSince = Date.now();
     this.updateUI();
-
-    try {
-      // Construir payload del envío con token fresco
-      var sendPayload = {};
-      try{ sendPayload = Object.assign({}, task.payload || {}); }catch(_e){ sendPayload = task.payload || {}; }
-
-      // Inyectar token actual si existe
-      if(sendPayload && typeof sendPayload === 'object'){
-        if(state && state.token) sendPayload.token = state.token;
-      }
-
-      // 🛡️ Ya aplicada (confirmada en este celular, p. ej. por otra pestaña): nunca se reenvía.
-      if(sendPayload.opId && OpAcks.yaAplicada(sendPayload.opId)){
-        this.queue.shift();
-        this.save();
-        return;
-      }
-
-      // 🛡️ Resultado desconocido de un intento anterior: se CONSULTA el estado antes de repetir.
-      var res = null;
-      if((task.attempts || 0) > 0 && sendPayload.opId){
-        try{
-          var est = await gs('api_estadoOperacion', { cedula: sendPayload.cedula, token: sendPayload.token, opId: sendPayload.opId }, { timeoutMs: 15000, retries: 0 });
-          if(est && est.ok && est.resultado && (est.estado === 'APLICADA' || est.estado === 'FALLIDA')) res = est.resultado;
-        }catch(_eEst){}
-      }
-      if(!res) res = await gs(task.api, sendPayload, { timeoutMs: 25000, retries: 2, backoffMs: 450 });
-
-      if(!res || !res.ok){
-        // ⛔ Rechazo de negocio definitivo (saldo, boleta ocupada, cancelada…): NO se reintenta,
-        // sale de la cola (no la bloquea) y queda registrado y visible para el vendedor.
-        // Un rechazo de SESIÓN (vencida, clave cambiada, clave de sesión nueva) no es definitivo: el
-        // servidor no escribió nada, así que la operación SIGUE en la cola esperando a que el vendedor
-        // inicie sesión (más abajo, "INICIA SESIÓN") y se envía sola con el mismo opId (cero pérdida).
-        // "Página restringida" no es de sesión: se sigue rechazando como antes.
-        if(res && res.retryable === false && !(res.code === 'AUTH' && this._isAuthError(res.error))){
-          this.queue.shift();
-          this.save();
-          this._registrarRechazo(task, res);
-          try{ if(typeof window.__onQueueResult === 'function') window.__onQueueResult(task, res); }catch(_eH){}
-          return;
-        }
-        var eSrv = new Error(res ? res.error : 'Error desconocido del servidor');
-        eSrv.res = res;
-        throw eSrv;
-      }
-
-      // ✅ ÉXITO CONFIRMADO por el servidor: eliminar
-      this.queue.shift();
-      this.save();
-      try{ if(typeof window.__onQueueResult === 'function') window.__onQueueResult(task, res); }catch(_eH){}
-
-    } catch(err) {
-      var msg = (err && err.message) ? err.message : String(err || 'Error');
-      console.warn("⚠️ Fallo sincronización:", msg);
-
-      // 🔒 Si es un error de sesión/token, no reintentamos hasta que el usuario vuelva a iniciar sesión.
-      if(this._isAuthError(msg)){
-        task.blocked = 'auth';
-        task.nextTry = 0;
-        this.save();
-        return;
-      }
-
-      // ❌ FALLO normal: reintento con backoff (máx 30s)
-      task.attempts = (task.attempts || 0) + 1;
-      var delaySeconds = 5;
-      if(task.attempts > 2)  delaySeconds = 10;
-      if(task.attempts > 5)  delaySeconds = 30;
-      if(task.attempts > 10) delaySeconds = 60;
-      task.nextTry = Date.now() + (delaySeconds * 1000);
-      this.save();
-
-   } finally {
-        this.isProcessing = false;
-        this._processingSince = 0;
-        this.updateUI();
-
-        // seguir procesando
-        if(this.queue.length > 0){
-          // si el primero quedó bloqueado por sesión no hacemos loop infinito
-          this.process();
-        }
-      }
+    try { r = await this._enviar(task); }
+    catch(e) { console.error('Cola:', e); }
+    finally {
+      if(this._vez === vez){ this.isProcessing = false; this._processingSince = 0; }
+      this.updateUI();
     }
+    if(r && r.res){ try{ if(typeof window.__onQueueResult === 'function') window.__onQueueResult(task, r.res); }catch(_eH){} }
+    if(this._vez === vez && this.queue.length > 0) this.process(); // seguir con la siguiente
+  }
 };
+// "const" no crea una propiedad de window: sin esta línea, el resto del código no encontraba la cola (window.PersistentQueue)
+// y una venta con la red cortada no se guardaba en ella.
+try{ window.PersistentQueue = PersistentQueue; }catch(_e){}
 
 
 /* =========================================================
@@ -8218,6 +8411,13 @@ document.addEventListener('DOMContentLoaded', function(){
     }
     function escapeAttr(s){ return escapeHtml(s).replace(/"/g, '&quot;'); }
 
+    // Igual que el servidor: un dato del participante tiene al menos una letra o un número ("---" o "." no lo son).
+    var _RE_DATO = null; try{ _RE_DATO = new RegExp('[\\p{L}\\p{N}]', 'u'); }catch(_e){} // un navegador viejo no lo conoce
+    function hayDato(v){
+      v = String(v == null ? '' : v);
+      return _RE_DATO ? _RE_DATO.test(v) : /[^\s.,;:_'"*#@!?¡¿()\/\\|+=<>~^`´-]/.test(v);
+    }
+
 
     // ✅ Soporte Número Hermano (Numero_De_Rifas!O)
     function buildItemsIndex(){
@@ -8296,50 +8496,71 @@ document.addEventListener('DOMContentLoaded', function(){
     
     
 
-    // ✅ LIMITADOR DE ABONOS
-    // Un abono nunca puede superar el saldo pendiente. NO se corrige solo: el campo se marca en rojo,
-    // aparece el máximo permitido debajo y quien llama deshabilita "Guardar" hasta que se corrija.
-    // - getMaxInt(): saldo máximo (entero > 0) o 0/NaN si no se conoce (el servidor valida siempre).
-    // - onChange(ok): se llama en cada cambio para habilitar/deshabilitar el botón de guardar.
-    // Devuelve { check } para revalidar (p. ej. cuando llega el saldo oficial del servidor).
-    function attachMaxMoney(input, getMaxInt, onChange){
+    // ✅ TOPE DE LOS ABONOS (decisión del propietario, 2026-12-24)
+    // El campo nunca queda por encima del saldo pendiente: si se escribe más, cambia solo al saldo y lo dice debajo.
+    // El servidor valida igual y nunca recorta.
+    // - getMaxInt(): saldo (0 = no admite más abonos), o NaN si no se conoce: entonces no se toca.
+    // Se recuerda lo que escribió el vendedor: si se corrigió con un saldo viejo, menor que el real, vuelve solo al llegar el del
+    // servidor. Nunca queda un abono distinto del que quiso, salvo por el tope.
+    // Devuelve { check }: true si el valor a la vista no cambió ahora mismo.
+    function attachMaxMoney(input, getMaxInt){
       if(!input || typeof getMaxInt !== 'function') return { check: function(){ return true; } };
 
       var msg = document.createElement('div');
       msg.className = 'abLimitMsg';
-      msg.setAttribute('role', 'alert');
-      msg.style.cssText = 'display:none; margin-top:6px; font-size:13px; font-weight:700; color:var(--danger, #DC2626);';
+      msg.setAttribute('role', 'status');
+      msg.style.cssText = 'display:none; margin-top:6px; font-size:13px; font-weight:700; color:var(--primary, #2563EB);';
       try{ input.insertAdjacentElement('afterend', msg); }catch(_e){}
 
-      function check(){
-        var max = Number(getMaxInt());
-        var valInt = parseMoneyToInt(String(input.value || '').trim()) || 0;
-        var ok = !(isFinite(max) && max > 0 && valInt > max);
-        input.setAttribute('data-invalid', ok ? '0' : '1');
-        input.style.borderColor = ok ? '' : 'var(--danger, #DC2626)';
-        input.style.boxShadow = ok ? '' : '0 0 0 2px rgba(220,38,38,.25)';
-        if(ok){
-          msg.style.display = 'none';
-          msg.textContent = '';
-        } else {
-          msg.textContent = '⛔ Supera el saldo. Máximo: $ ' + formatMilesDotsFromDigits(String(Math.round(max))) + '. Corrige el valor para guardar.';
+      var escrito = '', puesto = null, pasa = false; // las cifras que escribió y, si pasaban del saldo, las que se dejaron en su lugar
+      function aplicar(){
+        var max = Math.floor(Number(getMaxInt())), val = parseMoneyToInt(escrito), queda, cambia;
+        pasa = max >= 0 && val > max; queda = pasa ? max : val; cambia = queda !== parseMoneyToInt(input.value);
+        if(cambia) input.value = queda ? formatMilesDotsFromDigits(String(queda)) : '';
+        puesto = pasa && max ? String(max) : null; // sin saldo el campo queda vacío: lo que escriba después es otro valor
+        if(pasa){
+          msg.textContent = max ? 'Máximo $ ' + formatMilesDotsFromDigits(String(max)) + ': es el saldo pendiente.' : 'Esta boleta ya no tiene saldo pendiente.';
           msg.style.display = 'block';
-        }
-        if(typeof onChange === 'function'){ try{ onChange(ok); }catch(_e){} }
-        return ok;
+        } else if(cambia) msg.style.display = 'none';
+        return !cambia;
       }
+      function check(){ if(puesto === null) escrito = digitsOnly(input.value); return aplicar(); }
 
-      input.addEventListener('input', check, {passive:true});
-      input.addEventListener('blur', check);
+      input.addEventListener('input', function(){
+        var ve = digitsOnly(this.value), sigue = puesto !== null && ve.length > puesto.length && ve.indexOf(puesto) === 0;
+        escrito = sigue ? escrito + ve.slice(puesto.length) : ve; // siguió tecleando después de la corrección
+        aplicar();
+        if(!pasa) msg.style.display = 'none';
+      });
+      input.addEventListener('blur', check); // sin quitar el aviso: movería el botón justo cuando se toca
       return { check: check };
     }
 
+    // Abonos de una boleta que este celular envió y aún no le confirman.
+    function abonosPorConfirmar(num){
+      var n = parseInt(num, 10);
+      return PersistentQueue.queue.filter(function(t){ return t.api === 'api_addAbono' && t.payload && parseInt(t.payload.num, 10) === n; });
+    }
+    function saldoMenos(saldo, abonos){ return abonos.reduce(function(s, t){ return s - parseMoneyToInt(t.payload.valor); }, Number(saldo)); }
+    // Un saldo que puede tener ya esos abonos o no: se parte del que había antes del primero, y manda el menor.
+    function saldoConAbonos(num, saldo, abonos){
+      var t0 = abonos[0];
+      if(!t0 || t0.payload.saldoVisto == null) return saldo;
+      var queda = saldoMenos(t0.payload.saldoVisto, abonos);
+      // Lo rechazado después de escribir el primero estaba descontado, en su saldo o aquí: ya no cuenta.
+      PersistentQueue.rechazadas().forEach(function(r){
+        if(r.api === 'api_addAbono' && Number(r.num) === Number(num) && Date.parse(r.fecha) > t0.orden / 1000) queda += parseMoneyToInt(r.valor);
+      });
+      return saldo <= queda ? saldo : queda;
+    }
+    // Lo más que se puede abonar a una boleta propia, según este celular. Si la lista no trae su saldo: precio menos abonado.
     function _maxBySaldo_(numOrItem){
       var it = (typeof numOrItem === 'object' && numOrItem) ? numOrItem : itemByNum(String(numOrItem||''));
-      var s = (it && it.saldo != null) ? Number(it.saldo) : NaN;
-      if(!isFinite(s) || isNaN(s)) return 0;
-      return s > 0 ? s : 0;
+      var s = (it && it.saldo != null && it.saldo !== '') ? Number(it.saldo) : NaN;
+      if(it) s = saldoConAbonos(it.num, s, abonosPorConfirmar(it.num));
+      return Math.max(0, isFinite(s) ? s : _precio_() - ((it && Number(it.abonoTotal)) || 0));
     }
+    function _precio_(){ var p = Number(state.precioBoleta); return p > 0 ? p : NaN; }
 async function copyTextToClipboard(text, fallbackInput){
       text = String(text || '');
       // Prefer modern clipboard API
@@ -8494,6 +8715,7 @@ function toast(msg, bad){
     function _cambioPantalla(msGrid){ try{ if(typeof toquesSeguros !== 'undefined' && toquesSeguros) toquesSeguros.marcar(msGrid); }catch(_e){} }
 
     function openModal(html){
+      _avisoVisto = null;
       $modal.innerHTML = html;
       $ov.classList.add('show');
       _cambioPantalla();
@@ -8503,6 +8725,8 @@ function toast(msg, bad){
        try{ if($ov && $ov.classList){ habia = $ov.classList.contains('show'); $ov.classList.remove('show'); } }catch(_e){}
        try{ if($modal) $modal.innerHTML = ''; }catch(_e){}
        if(habia) _cambioPantalla();
+       if(habia && _avisoVisto){ PersistentQueue.leidas(_avisoVisto); _avisoVisto = null; }
+       if(habia && _hayAvisos) setTimeout(mostrarAvisosCola, 350);
      }
 
 
@@ -8796,7 +9020,7 @@ function lsGet(k, fallback){
       try{
         var pendientes = (PersistentQueue && PersistentQueue.queue) ? PersistentQueue.queue.length : getPersistentQueue().length;
         if(pendientes > 0){
-          var ok = confirm("Hay cambios pendientes de guardar (" + pendientes + ").\n\nSi sales ahora, podrían perderse si no hay internet.\n¿Salir de todas formas?");
+          var ok = confirm("Hay cambios pendientes de confirmar (" + pendientes + ").\n\nQuedan guardados en este celular y se enviarán solos cuando haya internet.\n¿Salir de todas formas?");
           if(!ok) return false;
         }
       }catch(_e){}
@@ -8826,7 +9050,6 @@ function clearAuthFromLS(){
         var v = JSON.parse(vraw || '{}');
 
         state.token = String(tok || '');
-        try{ if(window.PersistentQueue && PersistentQueue.setToken) PersistentQueue.setToken(state.token); }catch(_e){}
         state.vendor = {
           cedula: String(v.cedula || ''),
           phone:  String(v.phone  || ''),
@@ -8834,6 +9057,7 @@ function clearAuthFromLS(){
           maxBoletas: String(v.maxBoletas || ''), // ✅
           canDelete: String(v.canDelete || '')
         };
+        try{ if(window.PersistentQueue && PersistentQueue.setToken) PersistentQueue.setToken(state.token); }catch(_e){} // con el vendedor ya puesto
         if(v.logoUrl && !(APP && APP.logoUrl)) {
            state.logoUrl = String(v.logoUrl);
         }
@@ -8873,6 +9097,7 @@ function clearAuthFromLS(){
 
         await loadVendorRifas(false);
         hideLoading();
+        mostrarAvisosCola();
         return true;
 
       } catch(e){
@@ -9047,7 +9272,7 @@ function clearAuthFromLS(){
       });
     }
     function hideLoading(){
-      if($loading.classList.contains('show')) _cambioPantalla();
+      if($loading.classList.contains('show')){ _cambioPantalla(); if(_hayAvisos) setTimeout(mostrarAvisosCola, 350); }
       $loading.classList.remove('show');
     }
 
@@ -10792,16 +11017,20 @@ async function openBoletaOccupied(numBoleta) {
     return;
   }
 
-  var nombre = (item.cliente && item.cliente.nombre) ? item.cliente.nombre : '---';
-  var tel = (item.cliente && item.cliente.tel) ? item.cliente.tel : '---';
-  var dir = (item.cliente && item.cliente.dir) ? item.cliente.dir : '---';
-  
+  // Datos como están en el libro. "---" es solo para la pantalla: nunca se guarda como dato.
+  var cli = item.cliente || {};
+  var datos = { nombre: String(cli.nombre || ''), tel: String(cli.tel || ''), dir: String(cli.dir || '') };
+  var nombre = hayDato(datos.nombre) ? datos.nombre : '---';
+  var tel = hayDato(datos.tel) ? datos.tel : '---';
+  var dir = hayDato(datos.dir) ? datos.dir : '---';
+  var conDatos = (nombre !== '---'); // 🛡️ una boleta sin participante no recibe dinero: primero sus datos
+
   var abonoActual = item.abonoTotal || 0;
-  var canCeder = (nombre === '---' || !nombre) && abonoActual === 0;
+  var canCeder = !conDatos && abonoActual === 0;
   var abonoFmt = formatMilesDotsFromDigits(String(abonoActual));
   
-  // ✅ ESTO ESTABA BIEN, PERO NO SE USABA
-  var canEdit = (abonoActual === 0); 
+  // Con abonos no se edita; pero si falta el participante, siempre se puede registrar.
+  var canEdit = (abonoActual === 0) || !conDatos;
 
   // 2. HTML ESTRUCTURA
   var html = [
@@ -10823,7 +11052,7 @@ async function openBoletaOccupied(numBoleta) {
             // 🔴 AQUÍ ESTABA EL ERROR EN TU CÓDIGO ANTERIOR (FALTABA LA CONDICIÓN)
             // ✅ ASÍ DEBE QUEDAR:
             (canEdit ? 
-              '<div id="go_edit" style="cursor:pointer; color:var(--primary); font-size:13px; font-weight:700;">✏️ Editar</div>' 
+              '<div id="go_edit" style="cursor:pointer; color:var(--primary); font-size:13px; font-weight:700;">✏️ ' + (conDatos ? 'Editar' : 'Registrar') + '</div>' 
               : ''),
 
           '</div>',
@@ -10839,15 +11068,15 @@ async function openBoletaOccupied(numBoleta) {
           '<div style="font-size:12px; font-weight:700; color:var(--ink-soft); text-transform:uppercase; margin-bottom:5px;">Abonado a la fecha</div>',
           '<div id="ab_fast_abonado" style="font-size:28px; font-weight:900; color:var(--success); letter-spacing:-0.5px;">$ ' + abonoFmt + '</div>',
           '<div style="font-size:14px; font-weight:700; color:var(--ink-soft); margin-top:6px;">Saldo pendiente: <span id="ab_fast_saldo">' +
-            (isFinite(saldoLocal) && saldoLocal > 0 ? ('$ ' + formatMilesDotsFromDigits(String(Math.round(saldoLocal)))) : '—') +
+            (isFinite(saldoLocal) && saldoLocal > 0 ? ('$ ' + formatMilesDotsFromDigits(String(Math.round(_maxBySaldo_(item))))) : '—') +
           '</span> <span id="ab_fast_saldo_st" style="font-size:12px; font-weight:600;">(verificando…)</span></div>',
         '</div>',
 
         // 3. Input Nuevo Abono
-        '<div class="field">',
-          '<label>Registrar nuevo abono</label>',
-          '<input id="ab_val_fast" type="tel" inputmode="numeric" placeholder="$ 0" style="font-size:20px; font-weight:700; color:var(--primary); text-align:center;">',
-        '</div>',
+        (conDatos ? '<div class="field">' +
+          '<label>Registrar nuevo abono</label>' +
+          '<input id="ab_val_fast" type="tel" inputmode="numeric" placeholder="$ 0" style="font-size:20px; font-weight:700; color:var(--primary); text-align:center;">' +
+        '</div>' : ''),
       '</div>',
 
       // ✅ BOTÓN CEDER BOLETA (Púrpura Premium)
@@ -10856,11 +11085,11 @@ async function openBoletaOccupied(numBoleta) {
 
       // --- B) MODO EDICIÓN ---
       '<div id="edit_mode" style="display:none;">',
-        '<div class="sub" style="margin-bottom:15px; text-align:center;">Modificar datos del participante</div>',
-        '<div class="field"><label>Nombre</label><input id="bi_p_name" type="text" value="' + escapeAttr(nombre) + '"></div>',
-        '<div class="field"><label>Teléfono</label><input id="bi_p_tel" type="text" inputmode="tel" autocomplete="tel" autocapitalize="off" spellcheck="false" value="' + escapeAttr(tel) + '"></div>',
-        '<div class="field"><label>Dirección</label><input id="bi_p_dir" type="text" value="' + escapeAttr(dir) + '"></div>',
-        '<div class="mini" style="color:var(--danger); margin-top:10px;">⚠️ Borrar el nombre liberará la boleta.</div>',
+        '<div class="sub" style="margin-bottom:15px; text-align:center;">' + (conDatos ? 'Modificar' : 'Registrar') + ' datos del participante</div>',
+        '<div class="field"><label>Nombre</label><input id="bi_p_name" type="text" value="' + escapeAttr(conDatos ? datos.nombre : '') + '"></div>',
+        '<div class="field"><label>Teléfono</label><input id="bi_p_tel" type="text" inputmode="tel" autocomplete="tel" autocapitalize="off" spellcheck="false" value="' + escapeAttr(hayDato(datos.tel) ? datos.tel : '') + '"></div>',
+        '<div class="field"><label>Dirección</label><input id="bi_p_dir" type="text" value="' + escapeAttr(hayDato(datos.dir) ? datos.dir : '') + '"></div>',
+        (conDatos ? '<div class="mini" style="color:var(--danger); margin-top:10px;">⚠️ Borrar el nombre borra todos los datos del participante.</div>' : ''),
       '</div>',
 
     '</div>',
@@ -10868,7 +11097,8 @@ async function openBoletaOccupied(numBoleta) {
     // 4. FOOTER
     '<div class="mfooter">',
       '<div class="bo-actions" id="footer_view">',
-        '<button id="ab_save_fast" class="btn primary" style="background:var(--success);">💵 Registrar Abono</button>',
+        (conDatos ? '<button id="ab_save_fast" class="btn primary" style="background:var(--success);">💵 Registrar Abono</button>'
+          : '<button id="go_edit2" class="btn primary">✏️ Registrar participante</button>'),
       '</div>',
       '<div class="bo-actions" id="footer_edit" style="display:none;">',
         '<button id="cancel_edit" style="background:#F1F5F9; color:#64748B;">Cancelar</button>',
@@ -10912,41 +11142,54 @@ async function openBoletaOccupied(numBoleta) {
   // (el servidor vuelve a validar al registrar).
   var saldoOficial = null, verificandoSaldo = true, abLimiter = null;
   var btnSaveFast = document.getElementById('ab_save_fast');
-  function _maxFast_(){ return (saldoOficial !== null) ? (saldoOficial > 0 ? saldoOficial : 0) : _maxBySaldo_(item); }
-  function _syncBtnFast_(ok){
+  var ventana = document.getElementById('view_mode'); // de esta boleta: si se cierra o se abre otra, la respuesta ya no aplica
+  function _maxFast_(){ return (saldoOficial !== null) ? saldoOficial : _maxBySaldo_(item); }
+  function _syncBtnFast_(){
+    if(inpVal) inpVal.readOnly = verificandoSaldo && _maxFast_() === 0; // parece cancelada: se escribe cuando el servidor diga que queda saldo
     if(!btnSaveFast) return;
-    if(ok === undefined){ var iv = document.getElementById('ab_val_fast'); ok = !(iv && iv.getAttribute('data-invalid') === '1'); }
-    btnSaveFast.disabled = verificandoSaldo || !ok;
+    btnSaveFast.disabled = verificandoSaldo;
     btnSaveFast.style.opacity = btnSaveFast.disabled ? '0.55' : '';
     btnSaveFast.textContent = verificandoSaldo ? '⏳ Verificando saldo…' : '💵 Registrar Abono';
   }
 
   var inpVal = document.getElementById('ab_val_fast');
-  if(inpVal){ attachMoneyMask(inpVal); abLimiter = attachMaxMoney(inpVal, _maxFast_, _syncBtnFast_); }
+  if(inpVal){ attachMoneyMask(inpVal); abLimiter = attachMaxMoney(inpVal, _maxFast_); }
   _syncBtnFast_();
   setTimeout(function(){ if(inpVal) inpVal.focus(); }, 300);
 
   (function(){
     var fin = function(){
       verificandoSaldo = false;
-      if(abLimiter) abLimiter.check(); else _syncBtnFast_();
+      if(abLimiter) abLimiter.check(); // si ya había escrito más, queda en el saldo antes de habilitar el botón
+      _syncBtnFast_();
     };
     var st = document.getElementById('ab_fast_saldo_st');
-    gs('api_getBoletaInfo', { cedula: state.vendor.cedula, token: state.token, num: numBoleta }, { timeoutMs: 15000, retries: 0 })
+    var enviados = abonosPorConfirmar(numBoleta); // el servidor dice cuáles tenía ya al responder
+    gs('api_getBoletaInfo', { cedula: state.vendor.cedula, token: state.token, num: numBoleta, ops: enviados.map(function(t){ return t.payload.opId; }) }, { timeoutMs: 15000, retries: 0 })
       .then(function(r){
-        if(!document.getElementById('ab_val_fast')) return; // el modal ya se cerró
+        if(!ventana || document.getElementById('view_mode') !== ventana) return; // el modal ya se cerró
         var inf = (r && r.ok && r.info) ? r.info : null;
+        // El libro ya tiene participante y la lista de este celular aún no: se muestra lo del libro.
+        if(inf && !conDatos && hayDato(inf.nombre) && ventana.style.display !== 'none' && !PersistentQueue.hayDeBoleta(numBoleta)){
+          item.cliente = { nombre: inf.nombre, tel: inf.tel, dir: inf.dir };
+          openBoletaOccupied(numBoleta);
+          return;
+        }
         var s = inf ? Number(inf.saldo) : NaN;
         if(inf && isFinite(s)){
-          saldoOficial = Math.round(s);
+          // Se descuentan los que el libro aún no tenía, aunque se hayan confirmado mientras tanto; los rechazados, no.
+          var ya = inf.guardados, rech = enviados.length ? PersistentQueue.rechazadas() : [];
+          saldoOficial = Math.max(0, !ya ? saldoConAbonos(numBoleta, Math.round(s), enviados) // servidor de la versión anterior: no lo dice
+            : saldoMenos(Math.round(s), enviados.filter(function(t){
+              return ya.indexOf(t.payload.opId) < 0 && !rech.some(function(x){ return x.id === t.id; });
+            })));
           item.saldo = saldoOficial;
           var sp = document.getElementById('ab_fast_saldo');
-          if(sp) sp.textContent = '$ ' + formatMilesDotsFromDigits(String(Math.max(0, saldoOficial)));
+          if(sp) sp.textContent = '$ ' + formatMilesDotsFromDigits(String(saldoOficial));
           var ab = Number(inf.abonoTotal);
           var ap = document.getElementById('ab_fast_abonado');
           if(ap && isFinite(ab)) ap.textContent = '$ ' + formatMilesDotsFromDigits(String(Math.round(ab)));
-          if(st) st.textContent = '✔';
-          if(saldoOficial <= 0 && st) st.textContent = '(boleta cancelada)';
+          if(st) st.textContent = PersistentQueue.hayDeBoleta(numBoleta) ? '' : (saldoOficial ? '✔' : '(boleta cancelada)');
         } else if(st){ st.textContent = '(sin verificar)'; }
         fin();
       })
@@ -10963,6 +11206,7 @@ async function openBoletaOccupied(numBoleta) {
   var cancelEdit = el('cancel_edit');
 
   if(goEdit){
+    if(el('go_edit2')) el('go_edit2').onclick = function(){ goEdit.onclick(); };
     goEdit.onclick = function(){
       viewMode.style.display = 'none';
       footView.style.display = 'none'; 
@@ -10989,18 +11233,18 @@ async function openBoletaOccupied(numBoleta) {
       var tt = String($pTel.value || '').trim();
       var dd = String($pDir.value || '').trim();
 
-      var isClearing = (!nn && !tt && !dd);
+      // Sin nombre no hay participante: se borran los tres datos (el teléfono suelto se perdería en la siguiente venta).
+      var isClearing = !hayDato(nn);
       if(isClearing){
+        if(!conDatos || abonoActual > 0){ $pName.value = ''; $pName.placeholder = 'Escribe el nombre'; $pName.focus(); return; }
         if(!confirm('¿Deseas borrar los datos de este participante? (La boleta seguirá reservada a tu nombre)')) return;
+        nn = tt = dd = '';
       }
 
       closeModal();
-      
-      if(item.cliente){
-        item.cliente.nombre = nn;
-        item.cliente.tel    = tt;
-        item.cliente.dir    = dd;
-      }
+      if(nn === datos.nombre && tt === datos.tel && dd === datos.dir) return; // nada que cambiar
+
+      item.cliente = { nombre: nn, tel: tt, dir: dd };
       
       // ✅ AJUSTE OPTIMISTA: Mantiene la boleta como asignada al vendedor actual
       if(isClearing){
@@ -11035,7 +11279,8 @@ async function openBoletaOccupied(numBoleta) {
           num:    numBoleta,
           nombre: nn,
           tel:    tt,
-          dir:    dd
+          dir:    dd,
+          antes:  datos // 🛡️ si en el libro ya hay otros, el servidor no los pisa y avisa
         });
         toast(isClearing ? 'Datos limpiados 🗑️' : 'Datos actualizados 💾', false);
       } catch (err) {
@@ -11061,17 +11306,15 @@ async function openBoletaOccupied(numBoleta) {
       if(verificandoSaldo){ toast('Verificando el saldo de la boleta… un momento.', true); return; }
       var maxAb = _maxFast_();
       // 🛡️ Respuesta inmediata: boleta cancelada o abono mayor al saldo (el servidor vuelve a validar).
-      var saldoConocido = (saldoOficial !== null) ? saldoOficial
-        : ((item && item.saldo != null && item.saldo !== '') ? Number(item.saldo) : NaN);
+      var saldoConocido = (saldoOficial !== null) ? saldoOficial : ((item.saldo != null && item.saldo !== '') ? maxAb : NaN);
       if(isFinite(saldoConocido) && saldoConocido <= 0){
         toast('La boleta ya está totalmente cancelada. No admite más abonos.', true);
         return;
       }
-      if(maxAb > 0 && valInt > maxAb){
-        // No se corrige solo: el vendedor debe escribir un valor válido.
-        if(abLimiter) abLimiter.check();
-        toast('El abono supera el saldo. Máximo: $ ' + formatMilesDotsFromDigits(String(Math.round(maxAb))), true);
-        inpVal.focus();
+      if(valInt > maxAb){
+        // El saldo cambió después de escribir: el campo queda en el saldo y el vendedor lo ve antes de registrar.
+        abLimiter.check();
+        toast('El abono se ajustó al saldo pendiente: $ ' + formatMilesDotsFromDigits(String(Math.round(maxAb))) + '. Revísalo y toca Registrar otra vez.', true);
         return;
       }
       var saldoVistoAb = isFinite(saldoConocido) ? Math.round(saldoConocido) : null;
@@ -11628,17 +11871,14 @@ if($abVal){
   attachMoneyMask($abVal);
   abLimiter2 = attachMaxMoney($abVal, function(){
     var s = _saldoInfo_();
-    return (s !== null && s > 0) ? s : 0;
-  }, function(){ syncSaveVisibility(); });
+    return s === null ? NaN : Math.max(0, s);
+  });
 }
 
 function syncSaveVisibility(){
   if(!$abVal || !$abSave) return;
   var valInt = parseMoneyToInt(String($abVal.value || '').trim());
-  var invalido = $abVal.getAttribute('data-invalid') === '1';
   $abSave.classList.toggle('show', !!valInt && valInt > 0);
-  $abSave.disabled = invalido;
-  $abSave.style.opacity = invalido ? '0.55' : '';
 }
 
 if($abVal){
@@ -11666,8 +11906,7 @@ if($abSave){
     }
     var maxAb = (saldoVistoAb2 !== null && saldoVistoAb2 > 0) ? saldoVistoAb2 : 0;
     if(maxAb > 0 && valInt > maxAb){
-      // No se corrige solo: el vendedor debe escribir un valor válido.
-      if(abLimiter2) abLimiter2.check();
+      if(abLimiter2) abLimiter2.check(); // el campo queda en el saldo; el vendedor lo ve antes de registrar
       toast('El abono supera el saldo. Máximo: $ ' + formatMilesDotsFromDigits(String(Math.round(maxAb))), true);
       if($abVal) $abVal.focus();
       return;
@@ -11874,26 +12113,18 @@ var rr = await gs('api_addAbono', {
      
       // Lógica de Inputs
       // 🛡️ Tope del abono (igual que el servidor): boleta que ya es mía → su saldo; boleta nueva
-      // (libre o cedida) → precio total (Configuracion!C2). Si supera, "Guardar" queda deshabilitado.
-      var _syncBtnVenta_ = function(){
-        var bg = document.getElementById('m_go');
-        if(!bg || bg.getAttribute('data-busy') === '1') return;
-        var malos = document.querySelectorAll('.abInput[data-invalid="1"]').length;
-        bg.disabled = malos > 0;
-        bg.style.opacity = malos > 0 ? '0.55' : '';
-      };
-      var _maxVenta_ = function(n){
-        var it = itemByNum(String(n));
+      // (libre o cedida) → precio total (Configuracion!C2), o su saldo si ya tenía dinero.
+      var topes = {}, _maxVenta_ = function(n){
+        var it = itemByNum(String(n)), s = Number(it && it.saldo), p = _precio_();
         if(it && it.isOwner && !it.isFree) return _maxBySaldo_(it);
-        var pr = Number(state.precioBoleta);
-        return (isFinite(pr) && pr > 0) ? pr : 0;
+        return s > 0 && !(s >= p) ? s : p; // sin participante pero con dinero de antes: su saldo
       };
       var abInputs = document.querySelectorAll('.abInput');
       for(var i=0;i<abInputs.length;i++){
         attachMoneyMask(abInputs[i]);
         (function(inp){
           var n = inp.getAttribute('data-num') || '';
-          attachMaxMoney(inp, function(){ return _maxVenta_(n); }, _syncBtnVenta_);
+          topes[n] = attachMaxMoney(inp, function(){ return _maxVenta_(n); });
           
           // ✅ FIX: No deshabilitar el input si la boleta es LIBRE.
           var it = itemByNum(String(n));
@@ -11918,6 +12149,9 @@ var rr = await gs('api_addAbono', {
       if(c) c.addEventListener('click', closeModal);
 
       document.getElementById('m_cancel').addEventListener('click', closeModal);
+
+      // Lo que falta se señala llevando el cursor al campo: en una venta larga puede no estar a la vista.
+      var irA = function(campo){ campo.focus(); campo.scrollIntoView({ block: 'center' }); };
 
       // ✅ CORRECCIÓN PARA MÓVIL (SAMSUNG): EVITAR DOBLE TAP
       var btnGo = document.getElementById('m_go');
@@ -11944,19 +12178,14 @@ var rr = await gs('api_addAbono', {
 
         if(!nombre || !tel){
           toast('Nombre y teléfono son obligatorios.', true);
+          irA(el(nombre ? 'p_tel' : 'p_name'));
           return;
         }
 
-        // 🛡️ Ningún abono puede superar su tope: se corrige antes de guardar.
-        var abMalos = [];
-        for(var k=0;k<nums.length;k++){
-          var nk = nums[k], ik = document.getElementById('ab_' + nk);
-          if(!ik || ik.disabled) continue;
-          var vk = parseMoneyToInt(String(ik.value || '').trim()) || 0, mk = _maxVenta_(nk);
-          if(mk > 0 && vk > mk){ abMalos.push(formatPairInline(nk) + ' (máx. $ ' + formatMilesDotsFromDigits(String(Math.round(mk))) + ')'); ik.dispatchEvent(new Event('input')); }
-        }
-        if(abMalos.length){
-          toast('Abono mayor al permitido en la boleta ' + abMalos.join(', ') + '. Corrígelo para guardar.', true);
+        // 🛡️ Si el saldo de una boleta cambió después de escribir, el campo queda en el saldo y el vendedor lo ve antes de guardar.
+        var ajustadas = nums.filter(function(n){ return topes[n] && !topes[n].check(); });
+        if(ajustadas.length){
+          irA(el('ab_' + ajustadas[0]));
           return;
         }
 
@@ -12045,18 +12274,23 @@ async function saveToSheets(nombre, tel, dir, nums, abonosMap){
         });
       }catch(e){}
     }
-    function _applyFinalState(numsArr, abonosMapLocal){
+    function _applyFinalState(numsArr, abonosMapLocal, saldos){
       numsArr.forEach(function(n){
         var tile = (state._tileEls && state._tileEls[n]) ? state._tileEls[n] : null;
         var item = itemByNum(n); 
+        var abono = parseMoneyToInt(abonosMapLocal[n]);
 
         if(item){
           item.isOwner = true; // 🔑 Se vuelve propia
           item.isFree = false;
+          item.estado = 'Asignado';
+          item.cliente = { nombre: nombre, tel: tel, dir: dir };
+          item.abonoTotal = abono = (Number(item.abonoTotal) || 0) + abono;
+          item.hasAbono = abono > 0;
+          item.saldo = saldos[parseInt(n, 10)]; // el que calculó el servidor; sin él, se consulta al abrir la boleta
         }
-
-        var abono = parseInt(abonosMapLocal[n] || 0, 10) || 0;
         var hasAb = abono > 0;
+        if(!tile) return;
 
         tile.classList.remove('pending');
         tile.className = 'tile ' + (hasAb ? 'takenPay' : 'taken0');
@@ -12091,27 +12325,41 @@ async function saveToSheets(nombre, tel, dir, nums, abonosMap){
     // 🛡️ opId de esta venta: el mismo en el envío directo, en sus reintentos y en la cola.
     var opIdVenta = newOpId();
     try{
-      // ✅ Aumentamos el timeout a 60 segundos para lotes grandes
-      var res = await gs('api_reservarBoletas', {
+      // 🛡️ La venta se guarda en el celular ANTES de enviarla (enviarYa): si la app se cierra o se corta la red, no se pierde.
+      var r = await PersistentQueue.enviarYa('api_reservarBoletas', {
         cedula: state.vendor.cedula,
         token: state.token,
         nums: nums,
         participante: { nombre: nombre, tel: tel, dir: dir },
         abonosMap: abonosMap,
-        returnLinks: true,
         opId: opIdVenta
-      }, { timeoutMs: 60000, retries: 1 }); // reintento seguro: mismo opId
+      }, { returnLinks: true });
+      var res = r.res;
 
-      if(!res || !res.ok){
-        var eRes = new Error(res && res.error ? res.error : 'No se pudo guardar.');
-        eRes.res = res;
-        throw eRes;
+      if(r.pendiente){
+        // Las boletas siguen marcadas "GUARDANDO…" hasta que la cola la confirme (__onQueueResult).
+        hideLoading();
+        state.selected.clear();
+        renderCart();
+        return;
+      }
+      if(!res.ok){
+        hideLoading();
+        _rollbackTiles();
+        if(conNovedad('api_reservarBoletas', res.code)){ state.selected.clear(); renderCart(); } // ya está en el libro
+        try{ ListaSync.reset(); Promise.resolve(loadVendorRifas(false, true)).catch(function(){}); }catch(_eR){}
+        mostrarAvisosCola();
+        return;
       }
 
       // ✅ UX ultra-rápida:
 // 1) Actualizamos la grilla *al instante* (sin esperar red) para que se vea ocupada/abonada.
 // 2) Luego hacemos refresh en segundo plano para traer cualquier cálculo extra (saldo/cancelada, etc.).
-      try{ _applyFinalState(nums, abonosMap); }catch(e){}
+      try{
+        var saldos = {};
+        ((res.bundle && res.bundle.items) || []).forEach(function(it){ saldos[parseInt(it.num, 10)] = it.saldo; });
+        _applyFinalState(nums, abonosMap, saldos);
+      }catch(e){}
 
       hideLoading();
 
@@ -12165,28 +12413,7 @@ async function saveToSheets(nombre, tel, dir, nums, abonosMap){
 
     }catch(err){
       hideLoading();
-      // Fallback: encolar SOLO si el resultado es desconocido (red/servidor), con el MISMO opId.
-      // Un rechazo de negocio (boleta ocupada, saldo, límite…) se muestra y no se encola.
-      try{
-        if(window.PersistentQueue && PersistentQueue.add && _esFalloReintentable_(err)){
-          PersistentQueue.add('api_reservarBoletas', {
-            cedula: state.vendor.cedula,
-            token: state.token,
-            nums: nums,
-            participante: { nombre: nombre, tel: tel, dir: dir },
-            abonosMap: abonosMap,
-            opId: opIdVenta
-          });
-          toast('Sin confirmación del servidor ⏳ La venta queda pendiente de confirmación y se reintentará.', true);
-        }else{
-          try{ ListaSync.reset(); Promise.resolve(loadVendorRifas(false, true)).catch(function(){}); }catch(_eR){}
-          toast(err.message || String(err), true);
-          avisoBloqueante('Venta no registrada', err.message || String(err));
-        }
-      }catch(e2){
-        toast(err.message || String(err), true);
-        avisoBloqueante('Venta no registrada', err.message || String(err));
-      }
+      console.error('Venta:', err); // un fallo al pintar: la venta ya tiene su resultado o sigue en la cola
     } finally {
       syncFixedHeights();
     }
@@ -12617,8 +12844,8 @@ var fullMessage = (
         if(!res || !res.ok) throw new Error(res && res.error ? res.error : 'No se pudo iniciar sesión.');
 
         state.token = res.token || '';
-        try{ if(window.PersistentQueue && PersistentQueue.setToken) PersistentQueue.setToken(state.token); }catch(_e){}
         state.vendor = res.vendor || { cedula: cedula, phone: '', name: '' };
+        try{ if(window.PersistentQueue && PersistentQueue.setToken) PersistentQueue.setToken(state.token); }catch(_e){} // con el vendedor ya puesto
 
         saveAuthToLS();
         if(res.logoUrl) state.logoUrl = String(res.logoUrl);
@@ -12632,6 +12859,7 @@ var fullMessage = (
         $login.style.display = 'none';
         applyHeaderMode();
         await loadVendorRifas(false);
+        mostrarAvisosCola();
 
       } catch(err){
         // Si falla, restauramos el botón
@@ -12654,18 +12882,9 @@ var fullMessage = (
       try{
         var pendientes = (PersistentQueue && PersistentQueue.queue) ? PersistentQueue.queue.length : getPersistentQueue().length;
         if(pendientes > 0){
-          var ok = confirm("Hay cambios pendientes de guardar (" + pendientes + ").\n\nSi sales ahora se perderán.\n¿Cerrar sesión de todas formas?");
+          // 🛡️ La cola nunca se borra: lo pendiente sigue en este celular y se envía solo con la sesión de quien lo registró.
+          var ok = confirm("Hay cambios pendientes de confirmar (" + pendientes + ").\n\nQuedan guardados en este celular y se enviarán solos cuando haya internet: no los registres de nuevo.\n¿Cerrar sesión de todas formas?");
           if(!ok) return;
-          // Si decide salir, limpiamos la cola para evitar 'INICIA SESIÓN' al volver
-          try{
-            if(PersistentQueue){
-              PersistentQueue.queue = [];
-              PersistentQueue.isProcessing = false;
-              PersistentQueue.save();
-            } else {
-              localStorage.removeItem(CACHE_KEY_VENDEDOR);
-            }
-          }catch(_e){}
         }
       }catch(_e){}
       clearAuthFromLS();
@@ -13437,8 +13656,9 @@ if ($dsDelete) {
                 exitEliminarMode();
 
             } catch(e) {
+                closeModal();
                 toast(e.message || String(e), true);
-                closeModal(); // Cerrar ventana en error para que pueda intentarlo de nuevo
+                try{ ListaSync.reset(); Promise.resolve(loadVendorRifas(false, true)).catch(function(){}); }catch(_eR){}
             }
         };
     });
@@ -13636,6 +13856,7 @@ function openPinInputModal(numBoleta) {
 
       if (!res || !res.ok) {
         avisoCesion_('No se pudo reclamar la boleta #' + numeroCompleto, res && res.error ? res.error : 'El servidor no confirmó el reclamo.');
+        if (!res || res.code === 'INTERNAL') refrescarLista_();
         return;
       }
 
@@ -13652,6 +13873,12 @@ function openPinInputModal(numBoleta) {
       try { await loadVendorRifas(false, true); } catch(_eL) {}
     }
   };
+}
+
+// El servidor no sabe si Google guardó el cambio: la lista muestra lo que quedó en el libro.
+function refrescarLista_() {
+  try { ListaSync.reset(); } catch(_e) {}
+  Promise.resolve(loadVendorRifas(false, true)).catch(function() {});
 }
 
 // Mensaje visible de ceder/reclamar (la función de avisos flotantes está desactivada en esta interfaz).
@@ -13678,6 +13905,7 @@ async function ejecutarCederBoleta(numBoleta) {
 
     if (!res || !res.ok) {
       avisoCesion_('No se pudo ceder la boleta #' + numeroCompleto, res && res.error ? res.error : 'No se pudo ceder la boleta.');
+      if (!res || res.code === 'INTERNAL') refrescarLista_();
       return;
     }
 
